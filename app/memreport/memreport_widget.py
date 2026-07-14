@@ -8,7 +8,7 @@ Supports multi-report comparison with statistical charts.
 import os
 
 from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtGui import QBrush, QColor, QFont
+from PyQt6.QtGui import QFont
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
@@ -32,7 +32,6 @@ from PyQt6.QtWidgets import (
 )
 
 from ..i18n import i18n, tr
-from ..theme import theme
 from .cache import get_cache_dir, get_cached_json_path, is_cache_valid
 from .chart_widgets import KVBarChart, MemoryPieChart, TableBarChart
 from .compare_view import CompareView
@@ -115,9 +114,6 @@ class KVView(QWidget):
         table.setAlternatingRowColors(True)
         table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        table.setStyleSheet(
-            f"QTableWidget {{ font-size: 13px; background-color: {theme.c('bg_base')}; color: {theme.c('text_1')}; }}"
-        )
 
         bold_font = QFont()
         bold_font.setBold(True)
@@ -173,7 +169,7 @@ class TableView(QWidget):
         self._search.setFixedWidth(250)
 
         self._info_label = QLabel()
-        self._info_label.setStyleSheet(f"color: {theme.c('text_2')}; font-size: 12px;")
+        self._info_label.setProperty("uiRole", "muted")
 
         toolbar.addWidget(QLabel(tr("mr_search")))
         toolbar.addWidget(self._search)
@@ -191,9 +187,6 @@ class TableView(QWidget):
         self._table.setAlternatingRowColors(True)
         self._table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self._table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self._table.setStyleSheet(
-            f"QTableWidget {{ font-size: 13px; background-color: {theme.c('bg_base')}; color: {theme.c('text_1')}; }}"
-        )
 
         self._table.setSortingEnabled(False)
 
@@ -279,10 +272,6 @@ class RawView(QWidget):
         text_edit = QTextEdit()
         text_edit.setReadOnly(True)
         text_edit.setPlainText("\n".join(section.lines))
-        text_edit.setStyleSheet(
-            f"font-family: {theme.c('font_mono')}; "
-            f"font-size: 13px; background-color: {theme.c('bg_base')}; color: {theme.c('text_1')};"
-        )
         layout.addWidget(text_edit)
 
 
@@ -297,17 +286,17 @@ class SummaryView(QWidget):
 
         # Title
         title = QLabel(f"\U0001F4CA {tr('mr_overview')} — {report.filename}")
-        title.setStyleSheet(f"font-size: 16px; font-weight: bold; color: {theme.c('accent')};")
+        title.setProperty("uiRole", "title")
         layout.addWidget(title)
 
         # File info
         info = QLabel(tr("mr_file_path").format(report.filepath))
-        info.setStyleSheet(f"font-size: 12px; color: {theme.c('text_2')};")
+        info.setProperty("uiRole", "muted")
         info.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(info)
 
         sections_label = QLabel(tr("mr_sections_count").format(len(report.sections)))
-        sections_label.setStyleSheet(f"font-size: 13px; color: {theme.c('text_2')};")
+        sections_label.setProperty("uiRole", "muted")
         layout.addWidget(sections_label)
 
         # Section summary table
@@ -323,12 +312,6 @@ class SummaryView(QWidget):
         table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
 
-        type_colors = {
-            "table": QColor(theme.c("bg_elevated")),
-            "kv": QColor(theme.c("diff_add_bg")),
-            "raw": QColor(theme.c("row_modified")),
-        }
-
         bold = QFont()
         bold.setBold(True)
 
@@ -340,21 +323,15 @@ class SummaryView(QWidget):
             if isinstance(section, TableSection):
                 type_text = tr("mr_type_table")
                 detail = tr("mr_table_info").format(len(section.rows), len(section.headers))
-                color = type_colors["table"]
             elif isinstance(section, KeyValueSection):
                 type_text = tr("mr_type_kv")
                 detail = tr("mr_kv_info").format(len(section.data))
-                color = type_colors["kv"]
             else:
                 type_text = tr("mr_type_raw")
                 detail = tr("mr_raw_info").format(len(section.lines))
-                color = type_colors["raw"]
 
             type_item = QTableWidgetItem(type_text)
             detail_item = QTableWidgetItem(detail)
-
-            for item in (name_item, type_item, detail_item):
-                item.setBackground(QBrush(color))
 
             table.setItem(row, 1, type_item)
             table.setItem(row, 2, detail_item)
@@ -373,7 +350,6 @@ class MemReportWidget(QWidget):
         self._json_paths: dict[str, str] = {}  # filepath -> json_path
         self._setup_ui()
         i18n.language_changed.connect(self._retranslate)
-        theme.theme_changed.connect(self._retheme)
 
     def _setup_ui(self):
         layout = QVBoxLayout(self)
@@ -385,10 +361,11 @@ class MemReportWidget(QWidget):
         toolbar.setSpacing(8)
 
         self._btn_import = QPushButton(tr("mr_import"))
+        self._btn_import.setProperty("uiRole", "primary")
         self._btn_import.clicked.connect(self._import_files)
 
         self._btn_import_json = QPushButton(tr("mr_import_json"))
-        self._btn_import_json.setProperty("class", "secondary")
+        self._btn_import_json.setProperty("uiRole", "secondary")
         self._btn_import_json.clicked.connect(self._import_json_files)
 
         self._btn_export_json = QPushButton(tr("mr_export_json"))
@@ -396,7 +373,7 @@ class MemReportWidget(QWidget):
         self._btn_export_json.setEnabled(False)
 
         self._btn_clear = QPushButton(tr("mr_clear"))
-        self._btn_clear.setProperty("class", "secondary")
+        self._btn_clear.setProperty("uiRole", "secondary")
         self._btn_clear.clicked.connect(self._clear_all)
         self._btn_clear.setEnabled(False)
 
@@ -405,7 +382,7 @@ class MemReportWidget(QWidget):
         self._file_combo.currentIndexChanged.connect(self._on_file_changed)
 
         self._info_label = QLabel()
-        self._info_label.setStyleSheet(f"color: {theme.c('text_2')}; font-size: 12px;")
+        self._info_label.setProperty("uiRole", "muted")
 
         toolbar.addWidget(self._btn_import)
         toolbar.addWidget(self._btn_import_json)
@@ -425,13 +402,12 @@ class MemReportWidget(QWidget):
         left_layout.setSpacing(4)
 
         self._section_label = QLabel(tr("mr_sections"))
-        self._section_label.setStyleSheet(f"font-weight: bold; font-size: 13px; padding: 4px; color: {theme.c('accent')};")
+        self._section_label.setProperty("uiRole", "sectionTitle")
         left_layout.addWidget(self._section_label)
 
         self._section_tree = QTreeWidget()
         self._section_tree.setHeaderHidden(True)
         self._section_tree.setIndentation(16)
-        self._apply_section_tree_style()
         self._section_tree.currentItemChanged.connect(self._on_section_changed)
         left_layout.addWidget(self._section_tree, 1)
 
@@ -441,7 +417,7 @@ class MemReportWidget(QWidget):
         # Empty placeholder
         empty = QLabel(tr("mr_empty_hint"))
         empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        empty.setStyleSheet(f"font-size: 15px; color: {theme.c('text_3')};")
+        empty.setProperty("uiRole", "muted")
         self._content_stack.addWidget(empty)
 
         self._splitter.addWidget(left_panel)
@@ -608,7 +584,6 @@ class MemReportWidget(QWidget):
             font = compare_item.font(0)
             font.setBold(True)
             compare_item.setFont(0, font)
-            compare_item.setForeground(0, QBrush(QColor(theme.c("orange"))))
             self._section_tree.addTopLevelItem(compare_item)
 
         self._section_tree.expandAll()
@@ -652,25 +627,6 @@ class MemReportWidget(QWidget):
 
         self._content_stack.addWidget(widget)
         self._content_stack.setCurrentWidget(widget)
-
-    # ── Theme ──────────────────────────────────────────────────────
-
-    def _apply_section_tree_style(self):
-        self._section_tree.setStyleSheet(
-            f"QTreeWidget {{ font-size: 13px; background-color: {theme.c('bg_base')}; "
-            f"color: {theme.c('text_1')}; border: 1px solid {theme.c('border')}; }}"
-        )
-
-    def _retheme(self, name: str):
-        self._apply_section_tree_style()
-        self._section_label.setStyleSheet(
-            f"font-weight: bold; font-size: 13px; padding: 4px; color: {theme.c('accent')};"
-        )
-        self._info_label.setStyleSheet(f"color: {theme.c('text_2')}; font-size: 12px;")
-        # Refresh the current section view
-        current = self._section_tree.currentItem()
-        if current:
-            self._on_section_changed(current, None)
 
     # ── i18n ────────────────────────────────────────────────────────
 

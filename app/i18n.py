@@ -97,6 +97,9 @@ TRANSLATIONS = {
 
         # MemReport
         "tab_memreport": "MemReport 分析",
+
+        # UAsset
+        "tab_uasset": "UAsset 查看器",
         "mr_import": "导入文件",
         "mr_clear": "清空",
         "mr_import_title": "导入 MemReport 文件",
@@ -263,6 +266,9 @@ TRANSLATIONS = {
 
         # MemReport
         "tab_memreport": "MemReport Analyzer",
+
+        # UAsset
+        "tab_uasset": "UAsset Viewer",
         "mr_import": "Import Files",
         "mr_clear": "Clear",
         "mr_import_title": "Import MemReport Files",

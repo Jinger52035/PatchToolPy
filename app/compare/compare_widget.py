@@ -105,6 +105,7 @@ class _FilterButton(QToolButton):
         self.setText(text)
         self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.setIcon(_make_color_icon(color))
+        self.setProperty("uiRole", "toolbar")
         self._apply_style()
         self.toggled.connect(lambda: self._apply_style())
 
@@ -114,24 +115,10 @@ class _FilterButton(QToolButton):
         self._apply_style()
 
     def _apply_style(self):
-        if self.isChecked():
-            self.setStyleSheet(f"""
-                QToolButton {{
-                    background: {self._color.darker(180).name()};
-                    border: 1px solid {self._color.name()};
-                    border-radius: 4px; padding: 4px 10px;
-                    font-weight: bold; font-size: 12px; color: {self._color.lighter(130).name()}; min-width: 55px;
-                }}
-                QToolButton:hover {{ background: {self._color.darker(150).name()}; }}
-            """)
-        else:
-            self.setStyleSheet(f"""
-                QToolButton {{
-                    background: {theme.c("btn2_bg")}; border: 1px solid {theme.c("btn2_border")}; border-radius: 4px;
-                    padding: 4px 10px; font-size: 12px; color: {theme.c("text_3")}; min-width: 55px;
-                }}
-                QToolButton:hover {{ background: {theme.c("btn2_hover")}; color: {theme.c("text_2")}; }}
-            """)
+        self.setStyleSheet(
+            f"color: {self._color.name() if self.isChecked() else theme.c('text_2')}; "
+            f"font-weight: {'600' if self.isChecked() else '400'}; min-width: 55px;"
+        )
 
     def update_text(self, text: str):
         self.setText(text)
@@ -150,14 +137,10 @@ class _StatsLabel(QLabel):
         self._apply_style()
 
     def _apply_style(self):
-        self.setStyleSheet(f"""
-            QLabel {{
-                background-color: {self._color.darker(200).name()};
-                border: 1px solid {self._color.darker(140).name()};
-                border-radius: 3px; padding: 3px 10px;
-                font-size: 12px; font-weight: bold; color: {self._color.lighter(120).name()};
-            }}
-        """)
+        self.setStyleSheet(
+            f"color: {self._color.name()}; border: 1px solid {theme.c('border_lite')}; "
+            f"border-radius: 4px; padding: 3px 10px; font-size: 12px; font-weight: 600;"
+        )
 
 
 class CompareThread(QThread):
@@ -201,7 +184,7 @@ class CompareWidget(QWidget):
         self._source_selector = FolderSelector("source_folder")
         self._target_selector = FolderSelector("target_folder")
         self._btn_swap = QPushButton(tr("btn_swap"))
-        self._btn_swap.setProperty("class", "secondary")
+        self._btn_swap.setProperty("uiRole", "secondary")
         self._btn_swap.setFixedWidth(60)
         self._btn_swap.clicked.connect(self._swap_folders)
         path_row.addWidget(self._source_selector, 1)
@@ -214,12 +197,12 @@ class CompareWidget(QWidget):
         toolbar.setSpacing(6)
 
         self._btn_compare = QPushButton(tr("btn_compare"))
+        self._btn_compare.setProperty("uiRole", "primary")
         self._btn_compare.setFixedWidth(90)
         self._btn_compare.clicked.connect(self._do_compare)
 
         sep1 = QFrame()
         sep1.setFrameShape(QFrame.Shape.VLine)
-        sep1.setStyleSheet(f"color: {theme.c('border')};")
 
         self._filter_same = _FilterButton(theme.qcolor("text_2"), tr("filter_same"), False)
         self._filter_modified = _FilterButton(theme.qcolor("orange"), tr("filter_modified"))
@@ -231,7 +214,6 @@ class CompareWidget(QWidget):
         self._sep1 = sep1
         sep2 = QFrame()
         sep2.setFrameShape(QFrame.Shape.VLine)
-        sep2.setStyleSheet(f"color: {theme.c('border')};")
 
         self._sep2 = sep2
         self._btn_expand = QToolButton()
@@ -289,8 +271,6 @@ class CompareWidget(QWidget):
         self._tree.setColumnWidth(COL_SIZE_R, 75)
         self._tree.setColumnWidth(COL_MTIME_R, 140)
 
-        self._apply_tree_style()
-
         self._tree.itemDoubleClicked.connect(self._on_item_double_clicked)
         layout.addWidget(self._tree, 1)
 
@@ -312,12 +292,12 @@ class CompareWidget(QWidget):
         bottom.addStretch()
 
         self._btn_generate = QPushButton(tr("btn_generate_patch"))
-        self._btn_generate.setProperty("class", "success")
+        self._btn_generate.setProperty("uiRole", "primary")
         self._btn_generate.setEnabled(False)
         self._btn_generate.clicked.connect(self._generate_patch)
 
         self._btn_apply = QPushButton(tr("btn_apply_patch"))
-        self._btn_apply.setProperty("class", "warning")
+        self._btn_apply.setProperty("uiRole", "warning")
         self._btn_apply.clicked.connect(self._apply_patch)
 
         bottom.addWidget(self._btn_generate)
@@ -622,64 +602,19 @@ class CompareWidget(QWidget):
 
     # ── Theme ──────────────────────────────────────────────────────
 
-    def _apply_tree_style(self):
-        self._tree.setStyleSheet(f"""
-            QTreeWidget {{
-                font-size: 13px;
-                background-color: {theme.c("bg_base")};
-                color: {theme.c("text_1")};
-                border: 1px solid {theme.c("border")};
-                border-radius: 4px;
-            }}
-            QTreeWidget::item {{
-                padding: 2px 4px;
-            }}
-            QTreeWidget::item:selected {{
-                background-color: {theme.c("bg_elevated")};
-                color: {theme.c("accent")};
-            }}
-            QTreeWidget::item:hover:!selected {{
-                background-color: {theme.c("bg_surface")};
-            }}
-            QHeaderView::section {{
-                background-color: {theme.c("bg_surface")};
-                border: none;
-                border-bottom: 2px solid {theme.c("border")};
-                border-right: 1px solid {theme.c("border_lite")};
-                padding: 6px 8px;
-                font-weight: bold;
-                font-size: 13px;
-                color: {theme.c("text_2")};
-            }}
-        """)
-
     def _apply_tool_btn_style(self):
-        style = f"""
-            QToolButton {{
-                padding: 4px 8px; font-size: 12px;
-                background: {theme.c("btn2_bg")}; border: 1px solid {theme.c("btn2_border")};
-                border-radius: 4px; color: {theme.c("text_2")};
-            }}
-            QToolButton:hover {{ background: {theme.c("btn2_hover")}; color: {theme.c("text_1")}; }}
-        """
-        self._btn_expand.setStyleSheet(style)
-        self._btn_collapse.setStyleSheet(style)
+        for button in (self._btn_expand, self._btn_collapse):
+            button.setProperty("uiRole", "toolbar")
 
     def _retheme(self, name: str):
-        self._apply_tree_style()
-        self._apply_tool_btn_style()
-        # Update separator colors
-        sep_style = f"color: {theme.c('border')};"
-        self._sep1.setStyleSheet(sep_style)
-        self._sep2.setStyleSheet(sep_style)
         # Update filter button colors
         self._filter_same.update_color(theme.qcolor("text_2"))
         self._filter_modified.update_color(theme.qcolor("orange"))
         self._filter_added.update_color(theme.qcolor("green"))
         self._filter_deleted.update_color(theme.qcolor("red"))
         # Update stats label colors
-        self._stat_total.update_color(QColor(theme.c("text_2")))
-        self._stat_same.update_color(QColor(theme.c("text_2")))
+        self._stat_total.update_color(theme.qcolor("text_2"))
+        self._stat_same.update_color(theme.qcolor("text_2"))
         self._stat_modified.update_color(theme.qcolor("orange"))
         self._stat_added.update_color(theme.qcolor("green"))
         self._stat_deleted.update_color(theme.qcolor("red"))

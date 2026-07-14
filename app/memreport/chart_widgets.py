@@ -47,29 +47,19 @@ def _extract_numeric(text: str) -> float | None:
 
 
 def _theme_colors() -> dict:
-    """Return a dict of matplotlib-compatible colors from current theme."""
+    """Return Matplotlib-compatible semantic colors from the current theme."""
     return {
-        "bg": theme.c("bg_base"),
-        "surface": theme.c("bg_surface"),
+        "bg": theme.c("chart_bg"),
+        "grid": theme.c("chart_grid"),
         "text": theme.c("text_1"),
         "text2": theme.c("text_2"),
         "accent": theme.c("accent"),
-        "green": theme.c("green"),
-        "red": theme.c("red"),
-        "orange": theme.c("orange"),
-        "purple": theme.c("purple"),
-        "cyan": theme.c("cyan"),
-        "border": theme.c("border"),
-        "grid": theme.c("border_lite"),
     }
 
 
-# Consistent bar palette for multiple series
-BAR_PALETTE = [
-    "#58a6ff", "#3fb950", "#f0883e", "#bc8cff",
-    "#39d2c0", "#f85149", "#d29922", "#8b949e",
-    "#ff7b72", "#7ee787", "#79c0ff", "#d2a8ff",
-]
+def _series_colors() -> list[str]:
+    """Return the current theme's ordered chart series palette."""
+    return theme.series()
 
 
 def _apply_theme(fig: Figure, ax, colors: dict):
@@ -86,10 +76,21 @@ def _apply_theme(fig: Figure, ax, colors: dict):
     ax.title.set_color(colors["text"])
 
 
+class _ThemeChart(QWidget):
+    """Chart base that redraws existing data and controls on theme changes."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        theme.theme_changed.connect(self._on_theme_changed)
+
+    def _on_theme_changed(self, _name: str):
+        self._refresh()
+
+
 # ── KV Section Bar Chart ────────────────────────────────────────
 
 
-class KVBarChart(QWidget):
+class KVBarChart(_ThemeChart):
     """Horizontal bar chart for KeyValueSection data with numeric values."""
 
     def __init__(self, section, top_n: int = 20, parent=None):
@@ -177,7 +178,7 @@ class KVBarChart(QWidget):
 # ── Table Top-N Bar Chart ────────────────────────────────────────
 
 
-class TableBarChart(QWidget):
+class TableBarChart(_ThemeChart):
     """Bar chart showing top-N values from a selected numeric column in a TableSection."""
 
     def __init__(self, section, parent=None):
@@ -305,7 +306,7 @@ class TableBarChart(QWidget):
 # ── Memory Pie Chart ─────────────────────────────────────────────
 
 
-class MemoryPieChart(QWidget):
+class MemoryPieChart(_ThemeChart):
     """Pie chart for memory breakdown from a KeyValueSection."""
 
     def __init__(self, section, parent=None):
@@ -354,9 +355,8 @@ class MemoryPieChart(QWidget):
 
         labels = [e[0][:25] for e in main_entries]
         values = [e[1] for e in main_entries]
-        palette = BAR_PALETTE[:len(values)]
-        while len(palette) < len(values):
-            palette.extend(BAR_PALETTE)
+        series = _series_colors()
+        palette = [series[i % len(series)] for i in range(len(values))]
 
         wedges, texts, autotexts = ax.pie(
             values, labels=None, autopct="%1.1f%%",
@@ -382,7 +382,7 @@ class MemoryPieChart(QWidget):
 # ── Comparison Grouped Bar Chart ─────────────────────────────────
 
 
-class CompareBarChart(QWidget):
+class CompareBarChart(_ThemeChart):
     """Grouped bar chart comparing the same KV section across multiple reports."""
 
     def __init__(self, report_sections: list[tuple[str, dict[str, str]]], top_n: int = 15, parent=None):
@@ -464,10 +464,11 @@ class CompareBarChart(QWidget):
 
         y = np.arange(len(sorted_keys))
         bar_height = 0.8 / num_reports
+        series = _series_colors()
 
         for i, (name, _) in enumerate(self._report_sections):
             values = [all_keys[k][i] for k in sorted_keys]
-            color = BAR_PALETTE[i % len(BAR_PALETTE)]
+            color = series[i % len(series)]
             ax.barh(y + i * bar_height - 0.4 + bar_height / 2, values,
                     height=bar_height, label=name[:30], color=color, edgecolor="none")
 
@@ -486,7 +487,7 @@ class CompareBarChart(QWidget):
 # ── Comparison Line Chart ────────────────────────────────────────
 
 
-class CompareLineChart(QWidget):
+class CompareLineChart(_ThemeChart):
     """Line chart showing trends of selected keys across multiple reports."""
 
     def __init__(self, report_sections: list[tuple[str, dict[str, str]]], keys: list[str], parent=None):
@@ -519,6 +520,7 @@ class CompareLineChart(QWidget):
 
         report_names = [name[:20] for name, _ in self._report_sections]
         x = list(range(len(report_names)))
+        series = _series_colors()
 
         for i, key in enumerate(self._keys):
             values = []
@@ -527,7 +529,7 @@ class CompareLineChart(QWidget):
                 num = _extract_numeric(val)
                 values.append(num if num is not None else 0.0)
 
-            color = BAR_PALETTE[i % len(BAR_PALETTE)]
+            color = series[i % len(series)]
             ax.plot(x, values, marker="o", label=key[:30], color=color, linewidth=2, markersize=6)
 
         ax.set_xticks(x)

@@ -23,13 +23,7 @@ class _ReleaseCard(QFrame):
         t = theme
 
         self.setFrameShape(QFrame.Shape.StyledPanel)
-        self.setStyleSheet(
-            f"_ReleaseCard {{"
-            f"  background-color: {t.c('bg_surface')};"
-            f"  border: 1px solid {t.c('border')};"
-            f"  border-radius: 8px;"
-            f"}}"
-        )
+        self.setProperty("uiRole", "panel")
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 12, 16, 12)
@@ -69,12 +63,12 @@ class _ReleaseCard(QFrame):
 
         title_text = release["name"] or release["tag_name"]
         title = QLabel(title_text)
-        title.setStyleSheet(f"color: {t.c('text_1')}; font-size: 15px; font-weight: bold;")
+        title.setProperty("uiRole", "sectionTitle")
         header.addWidget(title, 1)
 
         date_str = release["published_at"][:10] if release["published_at"] else ""
         date = QLabel(date_str)
-        date.setStyleSheet(f"color: {t.c('text_3')}; font-size: 12px;")
+        date.setProperty("uiRole", "muted")
         date.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         header.addWidget(date)
 
@@ -90,23 +84,13 @@ class _ReleaseCard(QFrame):
             body = QLabel(body_text)
             body.setWordWrap(True)
             body.setTextFormat(Qt.TextFormat.PlainText)
-            body.setStyleSheet(
-                f"color: {t.c('text_2')}; font-size: 13px;"
-                f"padding: 6px 0px 2px 0px;"
-            )
+            body.setProperty("uiRole", "muted")
             layout.addWidget(body)
 
         # ── Row 3: link ──
         link_btn = QPushButton(tr("release_view_on_github"))
         link_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        link_btn.setStyleSheet(
-            f"QPushButton {{"
-            f"  background: transparent; color: {t.c('accent')};"
-            f"  border: none; font-size: 12px; text-align: left;"
-            f"  padding: 2px 0px; min-width: 0;"
-            f"}}"
-            f"QPushButton:hover {{ text-decoration: underline; }}"
-        )
+        link_btn.setProperty("uiRole", "link")
         link_btn.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(self._url)))
         layout.addWidget(link_btn, alignment=Qt.AlignmentFlag.AlignLeft)
 
@@ -125,36 +109,25 @@ class ReleaseHistoryDialog(QDialog):
         self.setWindowTitle(tr("menu_release_history"))
         self.resize(680, 560)
 
-        t = theme
-        self.setStyleSheet(
-            f"ReleaseHistoryDialog {{ background-color: {t.c('bg_base')}; }}"
-        )
-
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(16, 16, 16, 12)
         self._layout.setSpacing(8)
 
         # ── Title bar ──
         title = QLabel(tr("menu_release_history"))
-        title.setStyleSheet(
-            f"color: {t.c('text_1')}; font-size: 18px; font-weight: bold;"
-            f"padding-bottom: 4px;"
-        )
+        title.setProperty("uiRole", "title")
         self._layout.addWidget(title)
 
         # ── Loading label (outside scroll area so it never gets deleted) ──
         self._loading_label = QLabel(tr("release_loading"))
         self._loading_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._loading_label.setStyleSheet(
-            f"color: {t.c('text_2')}; font-size: 14px; padding: 20px;"
-        )
+        self._loading_label.setProperty("uiRole", "muted")
         self._layout.addWidget(self._loading_label)
 
         # ── Scroll area for cards ──
         self._scroll = QScrollArea()
         self._scroll.setWidgetResizable(True)
         self._scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self._scroll.setStyleSheet(f"background-color: {t.c('bg_base')};")
         self._scroll_content = QWidget()
         self._scroll_layout = QVBoxLayout(self._scroll_content)
         self._scroll_layout.setContentsMargins(0, 0, 8, 0)
@@ -168,24 +141,25 @@ class ReleaseHistoryDialog(QDialog):
         pager.setSpacing(12)
 
         self._prev_btn = QPushButton(tr("release_prev_page"))
-        self._prev_btn.setProperty("class", "secondary")
+        self._prev_btn.setProperty("uiRole", "secondary")
         self._prev_btn.clicked.connect(self._go_prev)
         pager.addWidget(self._prev_btn)
 
         pager.addStretch()
         self._page_label = QLabel()
-        self._page_label.setStyleSheet(f"color: {t.c('text_2')}; font-size: 13px;")
+        self._page_label.setProperty("uiRole", "muted")
         pager.addWidget(self._page_label)
         pager.addStretch()
 
         self._next_btn = QPushButton(tr("release_next_page"))
-        self._next_btn.setProperty("class", "secondary")
+        self._next_btn.setProperty("uiRole", "secondary")
         self._next_btn.clicked.connect(self._go_next)
         pager.addWidget(self._next_btn)
 
         self._layout.addLayout(pager)
 
         self._update_pager()
+        theme.theme_changed.connect(self._retheme)
         self._fetch_page(1)
 
     # ── Data fetching ──
@@ -247,9 +221,7 @@ class ReleaseHistoryDialog(QDialog):
         if not releases:
             empty = QLabel(tr("release_history_empty"))
             empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            empty.setStyleSheet(
-                f"color: {theme.c('text_3')}; font-size: 14px; padding: 40px;"
-            )
+            empty.setProperty("uiRole", "muted")
             self._scroll_layout.insertWidget(0, empty)
             return
 
@@ -283,3 +255,9 @@ class ReleaseHistoryDialog(QDialog):
         if not self._has_next:
             return
         self._fetch_page(self._page + 1)
+
+    def _retheme(self, _name: str):
+        start = (self._page - 1) * PER_PAGE
+        releases = [r for r in self._total_releases[start:start + PER_PAGE] if r is not None]
+        if releases:
+            self._render_page(releases)

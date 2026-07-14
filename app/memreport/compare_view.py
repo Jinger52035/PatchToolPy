@@ -26,7 +26,6 @@ from PyQt6.QtWidgets import (
 from ..i18n import tr
 from ..theme import theme
 from .chart_widgets import (
-    BAR_PALETTE,
     CompareBarChart,
     CompareLineChart,
     _extract_numeric,
@@ -109,9 +108,7 @@ class _OverviewTable(QWidget):
         layout.setSpacing(4)
 
         label = QLabel(tr("cmp_overview_summary"))
-        label.setStyleSheet(
-            f"font-weight: bold; font-size: 14px; color: {theme.c('accent')}; padding: 2px 0;"
-        )
+        label.setProperty("uiRole", "sectionTitle")
         layout.addWidget(label)
 
         # Collect all metrics for all reports
@@ -129,7 +126,7 @@ class _OverviewTable(QWidget):
 
         if not all_keys:
             hint = QLabel(tr("cmp_no_summary"))
-            hint.setStyleSheet(f"color: {theme.c('text_3')}; font-size: 13px;")
+            hint.setProperty("uiRole", "muted")
             layout.addWidget(hint)
             return
 
@@ -144,10 +141,6 @@ class _OverviewTable(QWidget):
         table.setAlternatingRowColors(True)
         table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        table.setStyleSheet(
-            f"QTableWidget {{ font-size: 13px; background-color: {theme.c('bg_base')}; "
-            f"color: {theme.c('text_1')}; }}"
-        )
 
         bold = QFont()
         bold.setBold(True)
@@ -210,15 +203,13 @@ class CompareView(QWidget):
 
         # Header
         title = QLabel(tr("cmp_title"))
-        title.setStyleSheet(
-            f"font-size: 16px; font-weight: bold; color: {theme.c('accent')};"
-        )
+        title.setProperty("uiRole", "title")
         layout.addWidget(title)
 
         # Report list
         names = ", ".join(r.filename for r in self._reports)
         info = QLabel(tr("cmp_info").format(len(self._reports)) + f"  —  {names}")
-        info.setStyleSheet(f"font-size: 12px; color: {theme.c('text_2')};")
+        info.setProperty("uiRole", "muted")
         info.setWordWrap(True)
         layout.addWidget(info)
 
@@ -376,7 +367,7 @@ class CompareView(QWidget):
 
         if not numeric_cols:
             hint = QLabel(tr("cmp_no_numeric"))
-            hint.setStyleSheet(f"color: {theme.c('text_3')}; font-size: 13px;")
+            hint.setProperty("uiRole", "muted")
             self._chart_layout.addWidget(hint)
             return
 
@@ -400,7 +391,7 @@ class CompareView(QWidget):
             for name, sec in report_sections
         )
         info_label = QLabel(row_info)
-        info_label.setStyleSheet(f"font-size: 12px; color: {theme.c('text_2')};")
+        info_label.setProperty("uiRole", "muted")
         self._chart_layout.addWidget(info_label)
 
         if chart_type == "line":

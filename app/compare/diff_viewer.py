@@ -9,7 +9,6 @@ from PyQt6.QtGui import (
     QFont,
     QPainter,
     QSyntaxHighlighter,
-    QTextBlockFormat,
     QTextCharFormat,
     QTextCursor,
     QTextDocument,
@@ -230,25 +229,24 @@ def _compute_diff(left_lines, right_lines):
 # -- Full-width line backgrounds via QTextBlockFormat ---------------------
 
 def _apply_block_backgrounds(editor: QPlainTextEdit, metas: list[LineMeta]):
-    """Set full-width background color for each line using block format."""
+    """Apply the current theme's full-width background to every diff line."""
     doc = editor.document()
     cursor = QTextCursor(doc)
     bg = {
-        "del":   QColor(theme.c("diff_del_bg")),
-        "add":   QColor(theme.c("diff_add_bg")),
-        "empty": QColor(theme.c("diff_empty_bg")),
+        "del": theme.qcolor("diff_del_bg"),
+        "add": theme.qcolor("diff_add_bg"),
+        "empty": theme.qcolor("diff_empty_bg"),
     }
     cursor.beginEditBlock()
     block = doc.begin()
     while block.isValid():
+        cursor.setPosition(block.position())
+        fmt = cursor.blockFormat()
+        fmt.clearBackground()
         idx = block.blockNumber()
-        if idx < len(metas):
-            color = bg.get(metas[idx].kind)
-            if color:
-                cursor.setPosition(block.position())
-                fmt = QTextBlockFormat()
-                fmt.setBackground(color)
-                cursor.mergeBlockFormat(fmt)
+        if idx < len(metas) and metas[idx].kind in bg:
+            fmt.setBackground(bg[metas[idx].kind])
+        cursor.setBlockFormat(fmt)
         block = block.next()
     cursor.endEditBlock()
 
@@ -264,13 +262,17 @@ class WordHighlighter(QSyntaxHighlighter):
         super().__init__(parent)
         self._metas = metas
         self._fmt_del = QTextCharFormat()
-        self._fmt_del.setBackground(QColor(theme.c("diff_del_word")))
-        self._fmt_del.setForeground(QColor(theme.c("text_1")))
-        self._fmt_del.setFontWeight(QFont.Weight.Bold)
         self._fmt_add = QTextCharFormat()
-        self._fmt_add.setBackground(QColor(theme.c("diff_add_word")))
-        self._fmt_add.setForeground(QColor(theme.c("text_1")))
+        self.retheme()
+
+    def retheme(self):
+        self._fmt_del.setBackground(theme.qcolor("diff_del_word"))
+        self._fmt_del.setForeground(theme.qcolor("text_1"))
+        self._fmt_del.setFontWeight(QFont.Weight.Bold)
+        self._fmt_add.setBackground(theme.qcolor("diff_add_word"))
+        self._fmt_add.setForeground(theme.qcolor("text_1"))
         self._fmt_add.setFontWeight(QFont.Weight.Bold)
+        self.rehighlight()
 
     def highlightBlock(self, text):
         idx = self.currentBlock().blockNumber()
@@ -290,8 +292,12 @@ class HexLineHighlighter(QSyntaxHighlighter):
         self._diff_offsets = diff_offsets
         self._line_offsets = line_offsets
         self._fmt = QTextCharFormat()
-        self._fmt.setBackground(QColor(theme.c("diff_del_bg")))
-        self._fmt.setForeground(QColor(theme.c("red")))
+        self.retheme()
+
+    def retheme(self):
+        self._fmt.setBackground(theme.qcolor("diff_del_bg"))
+        self._fmt.setForeground(theme.qcolor("diff_byte"))
+        self.rehighlight()
 
     def highlightBlock(self, text):
         bn = self.currentBlock().blockNumber()
@@ -306,7 +312,6 @@ class HexLineHighlighter(QSyntaxHighlighter):
 
 # -- Constants ------------------------------------------------------------
 
-_MONO = "'Cascadia Code', 'JetBrains Mono', Consolas, 'Courier New', monospace"
 _MONO_FAMILY = "Cascadia Code"
 
 
@@ -455,11 +460,10 @@ class NumberedTextEdit(QWidget):
         self._text_edit = QPlainTextEdit()
         self._text_edit.setReadOnly(True)
         self._text_edit.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
-        self._text_edit.setStyleSheet(
-            f"font-family: {_MONO}; font-size: 13px; "
-            f"background: {theme.c('bg_base')}; color: {theme.c('text_1')}; "
-            f"border: 1px solid {theme.c('border')};"
-        )
+        mono_font = QFont(_MONO_FAMILY, 10)
+        mono_font.setStyleHint(QFont.StyleHint.Monospace)
+        self._text_edit.setFont(mono_font)
+        self._metas: list[LineMeta] = []
 
         self._line_area = _LineNumberArea(self._text_edit)
         self._line_area.setFixedWidth(55)
@@ -485,10 +489,15 @@ class NumberedTextEdit(QWidget):
         return self._text_edit.document()
 
     def set_content(self, lines, nums, metas=None):
+        self._metas = metas or []
         self._text_edit.setPlainText("".join(lines))
-        if metas:
-            _apply_block_backgrounds(self._text_edit, metas)
-        self._line_area.set_data(nums, metas)
+        _apply_block_backgrounds(self._text_edit, self._metas)
+        self._line_area.set_data(nums, self._metas)
+
+    def retheme(self):
+        _apply_block_backgrounds(self._text_edit, self._metas)
+        self._line_area.update()
+        self._text_edit.viewport().update()
 
 
 class UnifiedTextEdit(QWidget):
@@ -503,11 +512,10 @@ class UnifiedTextEdit(QWidget):
         self._text_edit = QPlainTextEdit()
         self._text_edit.setReadOnly(True)
         self._text_edit.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
-        self._text_edit.setStyleSheet(
-            f"font-family: {_MONO}; font-size: 13px; "
-            f"background: {theme.c('bg_base')}; color: {theme.c('text_1')}; "
-            f"border: 1px solid {theme.c('border')};"
-        )
+        mono_font = QFont(_MONO_FAMILY, 10)
+        mono_font.setStyleHint(QFont.StyleHint.Monospace)
+        self._text_edit.setFont(mono_font)
+        self._metas: list[LineMeta] = []
 
         self._line_area = _DualLineNumberArea(self._text_edit)
         self._line_area.setFixedWidth(100)
@@ -533,10 +541,15 @@ class UnifiedTextEdit(QWidget):
         return self._text_edit.document()
 
     def set_content(self, lines, left_nums, right_nums, metas=None):
+        self._metas = metas or []
         self._text_edit.setPlainText("".join(lines))
-        if metas:
-            _apply_block_backgrounds(self._text_edit, metas)
-        self._line_area.set_data(left_nums, right_nums, metas)
+        _apply_block_backgrounds(self._text_edit, self._metas)
+        self._line_area.set_data(left_nums, right_nums, self._metas)
+
+    def retheme(self):
+        _apply_block_backgrounds(self._text_edit, self._metas)
+        self._line_area.update()
+        self._text_edit.viewport().update()
 
 
 # -- View toggle (Split / Unified) ----------------------------------------
@@ -575,8 +588,8 @@ class _ViewToggle(QWidget):
         self.view_changed.emit(mode)
 
     def _apply_styles(self):
-        act = (f"background:{theme.c('accent')};color:#ffffff;font-weight:bold;"
-               f"border:1px solid {theme.c('accent')};")
+        act = (f"background:{theme.c('accent')};color:{theme.c('text_on_accent')};"
+               f"font-weight:bold;border:1px solid {theme.c('accent')};")
         inact = (f"background:{theme.c('bg_surface')};color:{theme.c('text_2')};"
                  f"border:1px solid {theme.c('border')};")
         hover = (f"QPushButton:hover{{background:{theme.c('bg_elevated')};"
@@ -611,8 +624,10 @@ class DiffViewer(QDialog):
         self.setWindowTitle(tr("diff_title").format(rel_path))
         self.resize(1100, 750)
         self.setMinimumSize(700, 450)
-        self.setStyleSheet(f"QDialog{{background:{theme.c('bg_base')};}}")
 
+        self._style_bindings: list[tuple[QWidget, object]] = []
+        self._highlighters: list[WordHighlighter | HexLineHighlighter] = []
+        self._retheme_editors: list[NumberedTextEdit | UnifiedTextEdit] = []
         self._rel_path = rel_path
         self._left_path = left_path
         self._right_path = right_path
@@ -633,23 +648,50 @@ class DiffViewer(QDialog):
                                   left_exists, right_exists)
 
         i18n.language_changed.connect(self._retranslate)
+        theme.theme_changed.connect(self._retheme)
+        self._retheme()
+
+    def _bind_style(self, widget, style_factory):
+        self._style_bindings.append((widget, style_factory))
+
+    def _retheme(self, _name=""):
+        scroll_positions = []
+        for editor in self.findChildren(QPlainTextEdit):
+            scroll_positions.append((
+                editor,
+                editor.verticalScrollBar().value(),
+                editor.horizontalScrollBar().value(),
+            ))
+        stack_index = self._stack.currentIndex() if hasattr(self, "_stack") else None
+
+        for widget, style_factory in self._style_bindings:
+            widget.setStyleSheet(style_factory())
+        if hasattr(self, "_toggle"):
+            self._toggle._apply_styles()
+        for editor in self._retheme_editors:
+            editor.retheme()
+        for highlighter in self._highlighters:
+            highlighter.retheme()
+        self.update()
+
+        if stack_index is not None:
+            self._stack.setCurrentIndex(stack_index)
+        for editor, vertical, horizontal in scroll_positions:
+            editor.verticalScrollBar().setValue(vertical)
+            editor.horizontalScrollBar().setValue(horizontal)
 
     # -- Binary view -------------------------------------------------------
 
     def _build_binary_view(self, layout, left_path, right_path,
                            left_exists, right_exists):
         info_frame = QWidget()
-        info_frame.setStyleSheet(
-            f"QWidget{{background:{theme.c('bg_surface')};"
-            f"border:1px solid {theme.c('border')};border-radius:6px;}}"
-            f"QLabel{{border:none;background:transparent;color:{theme.c('text_1')};}}"
-        )
+        info_frame.setProperty("uiRole", "panel")
         info_layout = QVBoxLayout(info_frame)
         info_layout.setContentsMargins(16, 12, 16, 12)
         info_layout.setSpacing(8)
 
         title = QLabel(f"\U0001F50D {tr('binary_file')} \u2014 {self._rel_path}")
-        title.setStyleSheet(f"font-size:15px;font-weight:bold;color:{theme.c('text_1')};")
+        title.setProperty("uiRole", "title")
         info_layout.addWidget(title)
 
         left_md5 = _file_md5(left_path) if left_exists else ""
@@ -661,14 +703,15 @@ class DiffViewer(QDialog):
         # Left
         lcol = QVBoxLayout(); lcol.setSpacing(2)
         lh = QLabel(f"\u25C0 {tr('left_file')}")
-        lh.setStyleSheet(f"font-weight:bold;color:{theme.c('red')};font-size:13px;")
+        self._bind_style(lh, lambda: f"font-weight:bold;color:{theme.c('red')};font-size:13px;")
         lcol.addWidget(lh)
         ls = QLabel(tr("file_size").format(
             _file_size_str(left_path) if left_exists else "-"))
-        ls.setStyleSheet(f"color:{theme.c('text_2')};font-size:12px;")
+        ls.setProperty("uiRole", "muted")
         lcol.addWidget(ls)
         lm = QLabel(f"{tr('md5_label')}: {left_md5 or '-'}")
-        lm.setStyleSheet(f"font-family:{_MONO};font-size:12px;color:{theme.c('text_2')};")
+        lm.setProperty("uiRole", "muted")
+        lm.setFont(QFont(_MONO_FAMILY, 9))
         lm.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         lcol.addWidget(lm)
         md5_grid.addLayout(lcol, 1)
@@ -678,16 +721,16 @@ class DiffViewer(QDialog):
         rcol_i.setAlignment(Qt.AlignmentFlag.AlignCenter)
         if left_md5 and right_md5 and left_md5 == right_md5:
             ind = QLabel(f"\u2714 {tr('md5_match')}")
-            ind.setStyleSheet(
+            self._bind_style(ind, lambda: (
                 f"font-size:16px;font-weight:bold;color:{theme.c('green')};"
-                f"background:{theme.c('diff_add_bg')};border:1px solid {theme.c('btn_border')};"
-                f"border-radius:6px;padding:8px 16px;")
+                f"background:{theme.c('diff_add_bg')};border:1px solid {theme.c('green')};"
+                "border-radius:6px;padding:8px 16px;"))
         else:
             ind = QLabel(f"\u2716 {tr('md5_mismatch')}")
-            ind.setStyleSheet(
+            self._bind_style(ind, lambda: (
                 f"font-size:16px;font-weight:bold;color:{theme.c('red')};"
                 f"background:{theme.c('diff_del_bg')};border:1px solid {theme.c('red')};"
-                f"border-radius:6px;padding:8px 16px;")
+                "border-radius:6px;padding:8px 16px;"))
         ind.setAlignment(Qt.AlignmentFlag.AlignCenter)
         rcol_i.addWidget(ind)
         md5_grid.addLayout(rcol_i)
@@ -695,16 +738,17 @@ class DiffViewer(QDialog):
         # Right
         rcol = QVBoxLayout(); rcol.setSpacing(2)
         rh = QLabel(f"{tr('right_file')} \u25B6")
-        rh.setStyleSheet(f"font-weight:bold;color:{theme.c('green')};font-size:13px;")
+        self._bind_style(rh, lambda: f"font-weight:bold;color:{theme.c('green')};font-size:13px;")
         rh.setAlignment(Qt.AlignmentFlag.AlignRight)
         rcol.addWidget(rh)
         rs = QLabel(tr("file_size").format(
             _file_size_str(right_path) if right_exists else "-"))
-        rs.setStyleSheet(f"color:{theme.c('text_2')};font-size:12px;")
+        rs.setProperty("uiRole", "muted")
         rs.setAlignment(Qt.AlignmentFlag.AlignRight)
         rcol.addWidget(rs)
         rm = QLabel(f"{tr('md5_label')}: {right_md5 or '-'}")
-        rm.setStyleSheet(f"font-family:{_MONO};font-size:12px;color:{theme.c('text_2')};")
+        rm.setProperty("uiRole", "muted")
+        rm.setFont(QFont(_MONO_FAMILY, 9))
         rm.setAlignment(Qt.AlignmentFlag.AlignRight)
         rm.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         rcol.addWidget(rm)
@@ -725,11 +769,13 @@ class DiffViewer(QDialog):
         fd = _find_first_diff(ld, rd)
         if fd == -1:
             di = QLabel(f"\u2714 {tr('binary_identical')}")
-            di.setStyleSheet(f"color:{theme.c('green')};font-weight:bold;font-size:12px;padding:4px;")
+            self._bind_style(di, lambda: (
+                f"color:{theme.c('green')};font-weight:bold;font-size:12px;padding:4px;"))
         else:
             di = QLabel(f"\u26A0 {tr('binary_diff_at').format(fd)}  |  "
                         f"{tr('showing_hex').format(min(mx, HEX_MAX_BYTES))}")
-            di.setStyleSheet(f"color:{theme.c('red')};font-weight:bold;font-size:12px;padding:4px;")
+            self._bind_style(di, lambda: (
+                f"color:{theme.c('red')};font-weight:bold;font-size:12px;padding:4px;"))
         layout.addWidget(di)
 
         lo, lh2, la = _format_hex_columns(ld)
@@ -739,40 +785,50 @@ class DiffViewer(QDialog):
 
         hsplit = QSplitter(Qt.Orientation.Horizontal)
 
-        def _hex_pane(label, lcolor, offs, hexs, ascs, loff):
+        def _hex_pane(label, color_role, offs, hexs, ascs, loff):
             pane = QWidget()
             pl = QVBoxLayout(pane); pl.setContentsMargins(0, 0, 0, 0); pl.setSpacing(2)
             hdr = QLabel(label)
-            hdr.setStyleSheet(f"font-weight:bold;color:{lcolor};font-size:12px;padding:2px 4px;")
+            self._bind_style(hdr, lambda role=color_role: (
+                f"font-weight:bold;color:{theme.c(role)};font-size:12px;padding:2px 4px;"))
             pl.addWidget(hdr)
             cw = QWidget()
             cl = QHBoxLayout(cw); cl.setContentsMargins(0, 0, 0, 0); cl.setSpacing(0)
-            mono = f"font-family:{_MONO};font-size:12px;"
+            mono_font = QFont(_MONO_FAMILY, 9)
+            mono_font.setStyleHint(QFont.StyleHint.Monospace)
 
             oe = QPlainTextEdit(); oe.setReadOnly(True)
             oe.setPlainText("\n".join(offs)); oe.setFixedWidth(80)
+            oe.setFont(mono_font)
             oe.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
             oe.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
             oe.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-            oe.setStyleSheet(f"{mono}background:{theme.c('bg_surface')};color:{theme.c('text_3')};"
-                             f"border:1px solid {theme.c('border')};border-right:none;")
+            self._bind_style(oe, lambda: (
+                f"background:{theme.c('bg_surface')};color:{theme.c('text_3')};"
+                f"border:1px solid {theme.c('border')};border-right:none;"))
 
             he = QPlainTextEdit(); he.setReadOnly(True)
             he.setPlainText("\n".join(hexs))
+            he.setFont(mono_font)
             he.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
             he.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-            he.setStyleSheet(f"{mono}background:{theme.c('bg_base')};color:{theme.c('text_1')};"
-                             f"border:1px solid {theme.c('border')};border-left:none;border-right:none;")
-            HexLineHighlighter(he.document(), diff_offsets, loff)
+            self._bind_style(he, lambda: (
+                f"background:{theme.c('bg_input')};color:{theme.c('hex_default')};"
+                f"border:1px solid {theme.c('border')};border-left:none;border-right:none;"))
+            hex_highlighter = HexLineHighlighter(he.document(), diff_offsets, loff)
+            self._highlighters.append(hex_highlighter)
 
             ae = QPlainTextEdit(); ae.setReadOnly(True)
             ae.setPlainText("\n".join(ascs)); ae.setFixedWidth(155)
+            ae.setFont(mono_font)
             ae.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
             ae.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
             ae.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-            ae.setStyleSheet(f"{mono}background:{theme.c('bg_surface')};color:{theme.c('text_2')};"
-                             f"border:1px solid {theme.c('border')};border-left:none;")
-            HexLineHighlighter(ae.document(), diff_offsets, loff)
+            self._bind_style(ae, lambda: (
+                f"background:{theme.c('bg_surface')};color:{theme.c('text_2')};"
+                f"border:1px solid {theme.c('border')};border-left:none;"))
+            ascii_highlighter = HexLineHighlighter(ae.document(), diff_offsets, loff)
+            self._highlighters.append(ascii_highlighter)
 
             he.verticalScrollBar().valueChanged.connect(oe.verticalScrollBar().setValue)
             he.verticalScrollBar().valueChanged.connect(ae.verticalScrollBar().setValue)
@@ -783,9 +839,9 @@ class DiffViewer(QDialog):
             pl.addWidget(cw, 1)
             return pane, he
 
-        lp, lhs = _hex_pane(f"\u25C0 {tr('left_file')}", theme.c("red"),
+        lp, lhs = _hex_pane(f"\u25C0 {tr('left_file')}", "red",
                             lo, lh2, la, loffs)
-        rp, rhs = _hex_pane(f"{tr('right_file')} \u25B6", theme.c("green"),
+        rp, rhs = _hex_pane(f"{tr('right_file')} \u25B6", "green",
                             ro, rh2, ra, roffs)
         lhs.verticalScrollBar().valueChanged.connect(rhs.verticalScrollBar().setValue)
         rhs.verticalScrollBar().valueChanged.connect(lhs.verticalScrollBar().setValue)
@@ -800,12 +856,12 @@ class DiffViewer(QDialog):
         # ---- Header row: left label | toggle | right label ----
         header = QHBoxLayout()
         self._left_label = QLabel(f"\u25C0 {tr('left_file')}: {left_path}")
-        self._left_label.setStyleSheet(
-            f"color:{theme.c('red')};font-weight:bold;font-size:12px;")
+        self._bind_style(self._left_label, lambda: (
+            f"color:{theme.c('red')};font-weight:bold;font-size:12px;"))
         self._left_label.setWordWrap(True)
         self._right_label = QLabel(f"{tr('right_file')}: {right_path} \u25B6")
-        self._right_label.setStyleSheet(
-            f"color:{theme.c('green')};font-weight:bold;font-size:12px;")
+        self._bind_style(self._right_label, lambda: (
+            f"color:{theme.c('green')};font-weight:bold;font-size:12px;"))
         self._right_label.setWordWrap(True)
 
         self._toggle = _ViewToggle()
@@ -839,8 +895,11 @@ class DiffViewer(QDialog):
         self._left_edit.set_content(s_ld, s_ln, s_lm)
         self._right_edit.set_content(s_rd, s_rn, s_rm)
 
-        WordHighlighter(self._left_edit.document, s_lm)
-        WordHighlighter(self._right_edit.document, s_rm)
+        self._highlighters.extend([
+            WordHighlighter(self._left_edit.document, s_lm),
+            WordHighlighter(self._right_edit.document, s_rm),
+        ])
+        self._retheme_editors.extend([self._left_edit, self._right_edit])
 
         # sync scrolling (vertical + horizontal)
         lv = self._left_edit.text_edit.verticalScrollBar()
@@ -861,7 +920,8 @@ class DiffViewer(QDialog):
         # ---- Unified view (index 1) ----
         self._unified_edit = UnifiedTextEdit()
         self._unified_edit.set_content(u_d, u_ln, u_rn, u_m)
-        WordHighlighter(self._unified_edit.document, u_m)
+        self._highlighters.append(WordHighlighter(self._unified_edit.document, u_m))
+        self._retheme_editors.append(self._unified_edit)
         self._stack.addWidget(self._unified_edit)  # index 1
 
         # ---- Toggle connection ----

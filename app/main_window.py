@@ -5,6 +5,7 @@ from PyQt6.QtWidgets import QMainWindow, QTabWidget, QMessageBox
 
 from .compare.compare_widget import CompareWidget
 from .memreport.memreport_widget import MemReportWidget
+from .uasset.uasset_widget import UAssetWidget
 from .i18n import i18n, tr
 from .theme import theme
 from .update_checker import UpdateCheckThread
@@ -17,7 +18,6 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(tr("app_title"))
         self.resize(1100, 750)
         self.setMinimumSize(800, 500)
-        self.setStyleSheet(theme.main_qss())
 
         self._setup_menubar()
         self._setup_central()
@@ -104,6 +104,11 @@ class MainWindow(QMainWindow):
         self._memreport_widget.status_message.connect(self._update_status)
         self._tabs.addTab(self._memreport_widget, tr("tab_memreport"))
 
+        # UAsset tab
+        self._uasset_widget = UAssetWidget()
+        self._uasset_widget.status_message.connect(self._update_status)
+        self._tabs.addTab(self._uasset_widget, tr("tab_uasset"))
+
     def _setup_statusbar(self):
         self._statusbar = self.statusBar()
         self._statusbar.showMessage(tr("status_ready"))
@@ -157,7 +162,6 @@ class MainWindow(QMainWindow):
         dlg.exec()
 
     def _retheme(self, name: str):
-        self.setStyleSheet(theme.main_qss())
         # Update checkmarks
         for n, action in self._theme_actions.items():
             action.setChecked(n == name)
@@ -188,6 +192,7 @@ class MainWindow(QMainWindow):
         # Tabs
         self._tabs.setTabText(0, tr("tab_compare"))
         self._tabs.setTabText(1, tr("tab_memreport"))
+        self._tabs.setTabText(2, tr("tab_uasset"))
 
         # Statusbar
         self._statusbar.showMessage(tr("status_ready"))

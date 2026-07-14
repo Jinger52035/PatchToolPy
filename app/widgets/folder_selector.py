@@ -2,7 +2,6 @@ from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtWidgets import QFileDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton, QWidget
 
 from ..i18n import i18n, tr
-from ..theme import theme
 
 
 class FolderSelector(QWidget):
@@ -16,16 +15,16 @@ class FolderSelector(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
 
         self._label = QLabel(tr(label_key))
-        self._label.setFixedWidth(80)
-        self._apply_label_style()
+        self._label.setProperty("uiRole", "sectionTitle")
+        self._label.setMinimumWidth(64)
 
         self._line_edit = QLineEdit()
         self._line_edit.setPlaceholderText(tr("select_folder"))
         self._line_edit.setReadOnly(True)
 
         self._btn = QPushButton(tr("browse"))
-        self._btn.setProperty("class", "secondary")
-        self._btn.setFixedWidth(90)
+        self._btn.setProperty("uiRole", "secondary")
+        self._btn.setMinimumWidth(76)
         self._btn.clicked.connect(self._browse)
 
         layout.addWidget(self._label)
@@ -33,7 +32,6 @@ class FolderSelector(QWidget):
         layout.addWidget(self._btn)
 
         i18n.language_changed.connect(self._retranslate)
-        theme.theme_changed.connect(self._retheme)
 
     def _browse(self):
         path = QFileDialog.getExistingDirectory(self, tr("select_folder"))
@@ -47,12 +45,6 @@ class FolderSelector(QWidget):
     def set_path(self, path: str):
         self._line_edit.setText(path)
         self.path_changed.emit(path)
-
-    def _apply_label_style(self):
-        self._label.setStyleSheet(f"font-weight: bold; font-size: 13px; color: {theme.c('accent')};")
-
-    def _retheme(self, name: str):
-        self._apply_label_style()
 
     def _retranslate(self):
         self._label.setText(tr(self._label_key))

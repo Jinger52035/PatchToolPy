@@ -1,8 +1,8 @@
 # PatchTool
 
-一款基于 PyQt6 的可视化桌面工具，提供**文件夹比较与补丁管理**和 **UE MemReport 内存分析**两大核心功能。
+一款基于 PyQt6 的 Unreal Engine 桌面工具，提供**文件夹比较与补丁管理**、**UE MemReport 内存分析**和 **UAsset 资产查看与对比**三大核心功能。
 
-支持中英文双语切换。
+界面采用 JetBrains New UI 风格，支持可持久化的浅色/深色主题和中英文切换。
 
 ---
 
@@ -19,6 +19,12 @@
   - [浏览数据](#浏览数据)
   - [JSON 中间数据](#json-中间数据)
   - [支持的数据分区](#支持的数据分区)
+- [功能三：UAsset 资产工具](#功能三uasset-资产工具)
+  - [打开与浏览资产](#打开与浏览资产)
+  - [Raw Binary 查看](#raw-binary-查看)
+  - [资产对比](#资产对比)
+  - [目录对比与辅助工具](#目录对比与辅助工具)
+- [外观与语言](#外观与语言)
 - [打包为 exe](#打包为-exe)
 - [项目结构](#项目结构)
 
@@ -37,7 +43,10 @@
 pip install -r requirements.txt
 ```
 
-仅依赖 `PyQt6>=6.6`，无其他第三方库。
+主要依赖：
+
+- `PyQt6>=6.6`：桌面界面
+- `matplotlib>=3.8`：MemReport 图表
 
 ### 启动
 
@@ -199,6 +208,51 @@ JSON 结构示例：
 
 ---
 
+## 功能三：UAsset 资产工具
+
+切换到 **「UAsset」** 标签页，可查看和对比 Unreal Engine 的 `.uasset` / `.umap` 文件。
+
+### 打开与浏览资产
+
+可通过工具栏、空状态按钮或拖放打开资产。左侧内容树提供以下数据视图：
+
+- General Information、Name Map、Imports 和 Export Information
+- Soft Object Paths、Depends Map、Soft Package References 和 Data Resources
+- Custom Versions、Export Properties 和 Extra Data
+- 单个 Export 的 Raw Binary，以及整个文件的 Raw Binary (All)
+
+表格支持只读浏览、排序、选择、查找和 JSON 导出；可通过对象引用在 Import/Export 节点间跳转。
+
+### Raw Binary 查看
+
+Raw Binary 使用虚拟化十六进制表格显示大文件，包含 `Offset`、`Hex`、`ASCII` 和 `Region` 列。不同解析区域使用文字颜色区分，不提供悬浮提示或悬浮高亮。
+
+### 资产对比
+
+点击 **「对比资产」** 分别加载左右两个资产，可按内容树查看结构和字节差异：
+
+- 支持仅显示差异、上一处/下一处差异和首尾跳转
+- 左右表格同步滚动
+- Hex 与 ASCII 中相同字节使用白色背景，不同字节使用红色背景和白色文字
+- 支持 General、Name Map、Import、Export、Properties、Extra Data 和 Raw Binary 对比
+
+### 目录对比与辅助工具
+
+- **目录对比**：扫描两个目录中的 `.uasset` / `.umap`，按相同、修改、仅左侧和仅右侧过滤
+- **差异统计**：查看资产比较结果的数量和分布
+- **查找**：在当前表格或 Raw Binary 内容中定位数据
+- **日志**：查看 UAsset 解析和操作日志
+
+---
+
+## 外观与语言
+
+- 在 **设置 → 主题** 中切换浅色或深色主题；选择会保存并在下次启动时恢复
+- 在 **设置 → 语言** 中切换中文或英文
+- 全局界面、Diff、图表、发布记录和 UAsset 弹窗共享统一主题
+
+---
+
 ## 打包为 exe
 
 ```bash
@@ -214,13 +268,14 @@ python build.py
 ```
 PatchTool/
 ├── main.py                          # 入口
-├── requirements.txt                 # 依赖 (PyQt6)
+├── requirements.txt                 # 依赖 (PyQt6 / Matplotlib)
 ├── build.py                         # 打包脚本
 ├── build.spec                       # PyInstaller 配置
 ├── app/
 │   ├── main_window.py              # 主窗口（菜单栏、标签页、状态栏）
 │   ├── i18n.py                     # 中英文翻译字典
-│   ├── styles.py                   # QSS 样式表
+│   ├── theme.py                    # 浅色/深色主题、调色板与持久化
+│   ├── styles.py                   # 动态 QSS 接口
 │   ├── compare/
 │   │   ├── compare_engine.py       # 文件夹比较引擎（递归遍历 + MD5 哈希）
 │   │   ├── compare_widget.py       # 比较界面（双栏树形视图 + 过滤 + 统计）
@@ -228,7 +283,17 @@ PatchTool/
 │   │   └── patch_engine.py         # 补丁生成与应用（ZIP 格式 + manifest）
 │   ├── memreport/
 │   │   ├── memreport_parser.py     # MemReport 解析器（CSV / 表格 / KV / STAT 自动识别）
-│   │   └── memreport_widget.py     # MemReport 查看界面（搜索 / 排序 / JSON 导出）
+│   │   ├── memreport_widget.py     # MemReport 查看界面（搜索 / 排序 / JSON 导出）
+│   │   ├── compare_view.py         # 多报告对比
+│   │   └── chart_widgets.py        # 主题化统计图表
+│   ├── uasset/
+│   │   ├── uasset_widget.py        # UAsset 主界面
+│   │   ├── uasset_parser.py        # UAsset / UMap 解析器
+│   │   ├── property_parser.py      # Export 属性解析
+│   │   ├── table_handler.py        # 数据表格与虚拟 Raw Binary 模型
+│   │   ├── compare_dialog.py       # 资产结构和字节对比
+│   │   ├── folder_compare_dialog.py # 资产目录对比
+│   │   └── diff_stats_dialog.py    # 差异统计
 │   └── widgets/
 │       └── folder_selector.py      # 文件夹选择器组件
 └── test_data/                      # 测试数据
