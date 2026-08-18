@@ -1,11 +1,19 @@
 # -*- mode: python ; coding: utf-8 -*-
 
+from PyInstaller.utils.hooks import collect_dynamic_libs
+
+_parser_binaries = collect_dynamic_libs('app.uasset.parser.uasset_parser_cy')
+
 a = Analysis(
     ['main.py'],
-    pathex=[],
-    binaries=[],
+    pathex=['.'],
+    binaries=_parser_binaries,
     datas=[],
-    hiddenimports=[],
+    hiddenimports=[
+        'app.uasset.parser.uasset_parser_cy',
+        'app.uasset.parser.backend',
+        'app.uasset.parser.loader',
+    ],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

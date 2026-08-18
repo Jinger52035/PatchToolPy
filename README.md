@@ -1,300 +1,229 @@
 # PatchTool
 
-一款基于 PyQt6 的 Unreal Engine 桌面工具，提供**文件夹比较与补丁管理**、**UE MemReport 内存分析**和 **UAsset 资产查看与对比**三大核心功能。
+A PyQt6-based desktop tool for Unreal Engine projects, providing three core capabilities:
 
-界面采用 JetBrains New UI 风格，支持可持久化的浅色/深色主题和中英文切换。
+- Folder comparison and patch management
+- UE MemReport memory analysis and multi-report comparison
+- UAsset / UMap read-only viewer, single-asset structured Compare, and Bundle directory scanning
 
----
+The UI uses a custom modern desktop style with persistent light/dark themes and Chinese/English switching. The UAsset tool never modifies original asset files.
 
-## 目录
-
-- [安装与运行](#安装与运行)
-- [功能一：文件夹比较](#功能一文件夹比较)
-  - [比较文件夹](#比较文件夹)
-  - [查看文件差异](#查看文件差异)
-  - [生成补丁](#生成补丁)
-  - [应用补丁](#应用补丁)
-- [功能二：MemReport 分析](#功能二memreport-分析)
-  - [导入文件](#导入文件)
-  - [浏览数据](#浏览数据)
-  - [JSON 中间数据](#json-中间数据)
-  - [支持的数据分区](#支持的数据分区)
-- [功能三：UAsset 资产工具](#功能三uasset-资产工具)
-  - [打开与浏览资产](#打开与浏览资产)
-  - [Raw Binary 查看](#raw-binary-查看)
-  - [资产对比](#资产对比)
-  - [目录对比与辅助工具](#目录对比与辅助工具)
-- [外观与语言](#外观与语言)
-- [打包为 exe](#打包为-exe)
-- [项目结构](#项目结构)
+[中文文档 →](README_zh.md)
 
 ---
 
-## 安装与运行
+## Table of Contents
 
-### 环境要求
+- [Installation & Running](#installation--running)
+- [Feature 1: Folder Compare & Patch](#feature-1-folder-compare--patch)
+- [Feature 2: MemReport Analysis](#feature-2-memreport-analysis)
+- [Feature 3: UAsset Tools](#feature-3-uasset-tools)
+  - [Opening & Browsing Assets](#opening--browsing-assets)
+  - [Raw Binary View](#raw-binary-view)
+  - [Asset Compare](#asset-compare)
+  - [Bundle Directory Compare](#bundle-directory-compare)
+  - [Diff Statistics & Logs](#diff-statistics--logs)
+- [Appearance, Language & Updates](#appearance-language--updates)
+- [Building an exe](#building-an-exe)
+- [Project Structure](#project-structure)
+
+---
+
+## Installation & Running
+
+### Requirements
 
 - Python 3.11+
 - Windows 10/11
 
-### 安装依赖
+### Install Dependencies
 
 ```bash
 pip install -r requirements.txt
 ```
 
-主要依赖：
+Key dependencies:
 
-- `PyQt6>=6.6`：桌面界面
-- `matplotlib>=3.8`：MemReport 图表
+- `PyQt6>=6.6` — desktop UI
+- `matplotlib>=3.8` — MemReport charts
+- `Cython>=3.0` — optional, for recompiling the accelerated parser (pre-built `.pyd` files are included in the repo)
 
-### 启动
+### Run
 
 ```bash
 python main.py
 ```
 
----
-
-## 功能一：文件夹比较
-
-切换到 **「文件夹比较」** 标签页。
-
-### 比较文件夹
-
-1. 点击左侧 **「浏览...」** 选择源文件夹
-2. 点击右侧 **「浏览...」** 选择目标文件夹
-3. 点击 **「比较」** 按钮开始对比
-
-比较完成后，结果以双栏树形表格展示：
-
-| 标记颜色 | 含义 | 说明 |
-|---------|------|------|
-| 白色 | 相同 | 文件内容一致（MD5 匹配） |
-| 粉色 | 修改 | 文件存在但内容不同 |
-| 蓝色 | 新增 | 仅在目标（右侧）文件夹存在 |
-| 紫色 | 删除 | 仅在源（左侧）文件夹存在 |
-
-**工具栏功能：**
-
-- **过滤按钮**：点击「相同」「修改」「仅右侧」「仅左侧」可单独显示/隐藏对应类别
-- **交换按钮**：快速交换左右文件夹路径
-- **全部展开/全部折叠**：控制目录树的展开状态
-- 底部统计栏实时显示各类文件数量
-
-### 查看文件差异
-
-双击任意一行文件，打开 **Diff 查看器**：
-
-- **文本文件**：左右分栏对比，绿色标记新增行，红色标记删除行，支持同步滚动
-- **二进制文件**：显示 MD5 校验值、首个差异位置、十六进制对比视图（Offset / Hex / ASCII 三栏），差异字节高亮标记
-
-### 生成补丁
-
-1. 完成文件夹比较后，点击 **「生成补丁」**
-2. 选择保存路径，生成 `.patch` 文件
-
-补丁文件本质是 ZIP 压缩包，内部结构：
-
-```
-patch_file.patch (ZIP)
-├── manifest.json      # 变更清单（新增/修改/删除列表 + 元信息）
-└── files/             # 新增和修改后的完整文件
-    ├── path/to/added_file.txt
-    └── path/to/modified_file.dat
-```
-
-### 应用补丁
-
-1. 点击 **「应用补丁」**
-2. 选择 `.patch` 文件
-3. 选择要应用补丁的目标文件夹
-4. 确认弹窗中显示的操作明细（新增/修改/删除文件数量），确认后执行
+On startup a `cache/` directory is automatically created next to the script (or the packed exe), used for settings and runtime cache.
 
 ---
 
-## 功能二：MemReport 分析
+## Feature 1: Folder Compare & Patch
 
-切换到 **「MemReport 分析」** 标签页。用于解析 Unreal Engine 的 `memreport -full` 命令导出的内存报告文件。
+General folder comparison for file diffing and patch workflows, independent from the UAsset Bundle directory scanner.
 
-### 导入文件
+### Compare Folders
 
-1. 点击 **「导入文件」**
-2. 选择一个或多个 `.memreport` / `.txt` / `.log` 文件
-3. 导入时自动在原文件旁生成同名 `.json` 中间数据文件
+1. Select a source folder and a target folder.
+2. Click Compare — the tool recursively scans files and uses MD5 to detect changes.
+3. Use status filters, swap left/right, expand/collapse, and the bottom summary to review results.
 
-多文件导入后可通过顶部下拉框切换查看。
+Supported statuses: same, modified, added (target only), and deleted (source only). Double-clicking a file opens a text Diff or binary Hex Diff.
 
-### 浏览数据
+### Generate and Apply Patches
 
-界面左侧为 **分区导航树**，点击任意分区在右侧查看详情：
-
-- **总览**：展示文件路径、分区列表摘要（类型、行数/条目数）
-- **表格类型**（如 Obj List、RenderTargets、ListTextures）：
-  - 支持 **点击表头排序**（升序/降序）
-  - 支持 **关键字搜索过滤**（输入框位于表格上方）
-  - 数值列自动右对齐，千分位格式化
-  - 列宽自适应内容，可手动拖拽调整
-- **键值类型**（如 Header、Mem FromReport）：双列表格展示，键名加粗
-- **原始文本类型**：等宽字体显示原文
-
-### JSON 中间数据
-
-导入 `.memreport` 时自动生成 `.json` 文件，也可以点击 **「导出 JSON」** 手动导出到指定路径。
-
-JSON 结构示例：
-
-```json
-{
-  "filepath": "S:/data/report.memreport",
-  "filename": "report.memreport",
-  "sections": [
-    {
-      "name": "Header",
-      "type": "kv",
-      "data": {
-        "Platform Memory Stats for Windows": "",
-        "Process Physical Memory": "2134.45 MB used, 2256.78 MB peak"
-      }
-    },
-    {
-      "name": "obj list -countsort",
-      "type": "table",
-      "headers": ["Class", "Count", "NumKB", "MaxKB", "ResExcKB", "ResExcDedSysKB", "ResExcDedVidKB", "ResExcUnkKB"],
-      "rows": [
-        ["Texture2D", "1736", "2479.24", "2560.12", "451324.00", "0.00", "451324.00", "0.00"]
-      ]
-    },
-    {
-      "name": "RenderTargets",
-      "type": "table",
-      "headers": ["SizeMB", "Dimensions", "ArrayCount", "Mips", "Name", "Format", "UnusedFrames"],
-      "rows": [
-        ["256.000", "16384x2048", "2", "1", "Shadow.Virtual.PhysicalPagePool", "R32_UINT", "0"]
-      ]
-    }
-  ]
-}
-```
-
-三种分区类型：
-
-| type | 说明 | 字段 |
-|------|------|------|
-| `table` | 表格数据 | `headers` (列名数组) + `rows` (二维数组) |
-| `kv` | 键值对 | `data` (对象) |
-| `raw` | 原始文本 | `lines` (字符串数组) |
-
-### 支持的数据分区
-
-解析器自动识别以下 UE MemReport 命令/区块：
-
-| 分区 | 解析类型 | 说明 |
-|------|---------|------|
-| Header | 键值 | 平台内存统计、进程物理/虚拟内存 |
-| DumpParticleMem | 表格 | 粒子系统内存明细 |
-| ConfigMem | 表格 | 配置文件缓存大小 |
-| RenderTargets | 表格 | 渲染目标池内存（尺寸、格式、Mip 数） |
-| RenderTargets Summary | 键值 | 渲染目标池汇总（总量/已用/未用） |
-| ListTextures | 表格 | 全部纹理列表（尺寸、格式、LOD 组、流送状态） |
-| ListParticleSystems | 表格 | 粒子系统资源占用 |
-| obj list class=XXX | 表格 | 指定类型对象列表（SoundWave / SkeletalMesh / StaticMesh 等） |
-| ListAnims | 表格 | 动画序列列表 |
-| Mem FromReport | 键值 | STAT 格式内存汇总（544+ 条目） |
-| rhi.DumpMemory | 键值 | RHI 显存分配明细 |
-| obj list -countsort | 表格 | 全类型对象计数排序（Class / Count / NumKB / ResExcKB 等） |
-
-同时兼容简单格式的 memreport 文件（无 `MemReport: Begin/End command` 包裹，靠区块标题自动识别）。
+Patches are ZIP archives containing a `manifest.json` change list and the full content of added/modified files. Before applying, a summary of add/modify/delete operations is shown for confirmation.
 
 ---
 
-## 功能三：UAsset 资产工具
+## Feature 2: MemReport Analysis
 
-切换到 **「UAsset」** 标签页，可查看和对比 Unreal Engine 的 `.uasset` / `.umap` 文件。
+Parses Unreal Engine `memreport -full` output files (`.memreport`, `.txt`, or `.log`).
 
-### 打开与浏览资产
+### Import, Cache, and Browse
 
-可通过工具栏、空状态按钮或拖放打开资产。左侧内容树提供以下数据视图：
+On import, a JSON intermediate cache is automatically created or reused under the `cache/` directory. The filename includes the original filename and a path hash — it is never written to the report's own directory. Cache validity is checked against the source file state. Use **Export JSON** to save data to a user-selected path.
 
-- General Information、Name Map、Imports 和 Export Information
-- Soft Object Paths、Depends Map、Soft Package References 和 Data Resources
-- Custom Versions、Export Properties 和 Extra Data
-- 单个 Export 的 Raw Binary，以及整个文件的 Raw Binary (All)
+The left-side section tree supports overview, table, key-value, and raw text views. Tables support keyword filtering, numeric alignment, thousands formatting, column resizing, and read-only browsing. After importing multiple files you can switch between reports and use the multi-report comparison view for aggregated metrics, shared key-value / table sections, bar charts, and line charts.
 
-表格支持只读浏览、排序、选择、查找和 JSON 导出；可通过对象引用在 Import/Export 节点间跳转。
+### JSON Data Structure
 
-### Raw Binary 查看
+Sections are one of three types:
 
-Raw Binary 使用虚拟化十六进制表格显示大文件，包含 `Offset`、`Hex`、`ASCII` 和 `Region` 列。不同解析区域使用文字颜色区分，不提供悬浮提示或悬浮高亮。
-
-### 资产对比
-
-点击 **「对比资产」** 分别加载左右两个资产，可按内容树查看结构和字节差异：
-
-- 支持仅显示差异、上一处/下一处差异和首尾跳转
-- 左右表格同步滚动
-- Hex 与 ASCII 中相同字节使用白色背景，不同字节使用红色背景和白色文字
-- 支持 General、Name Map、Import、Export、Properties、Extra Data 和 Raw Binary 对比
-
-### 目录对比与辅助工具
-
-- **目录对比**：扫描两个目录中的 `.uasset` / `.umap`，按相同、修改、仅左侧和仅右侧过滤
-- **差异统计**：查看资产比较结果的数量和分布
-- **查找**：在当前表格或 Raw Binary 内容中定位数据
-- **日志**：查看 UAsset 解析和操作日志
+| type | Description | Fields |
+|------|-------------|--------|
+| `table` | Tabular data | `headers` and `rows` |
+| `kv` | Key-value pairs | `data` |
+| `raw` | Raw text | `lines` |
 
 ---
 
-## 外观与语言
+## Feature 3: UAsset Tools
 
-- 在 **设置 → 主题** 中切换浅色或深色主题；选择会保存并在下次启动时恢复
-- 在 **设置 → 语言** 中切换中文或英文
-- 全局界面、Diff、图表、发布记录和 UAsset 弹窗共享统一主题
+Supports `.uasset` and `.umap` primary assets. The parser automatically locates associated external data; Bundle directory scanning also associates `.uexp`, `.ubulk`, and `.uptnl` sidecars.
+
+### Parser Backend
+
+The UAsset parser supports two backends, preferring the Cython-compiled version:
+
+| Backend | Files | Notes |
+|---------|-------|-------|
+| Cython | `app/uasset/parser/*.pyd` | Pre-built, better performance, included in repo |
+| Pure Python | `app/uasset/uasset_parser.py` | Fallback, no compilation needed |
+
+To recompile the pyd files, run `build_cython.bat` (requires Cython installed).
+
+### Opening & Browsing Assets
+
+Assets can be opened via the toolbar, the empty-state button, or drag-and-drop. The left-side content tree is dynamically built from actual asset content:
+
+- General Information, Name Map, Imports, Export Information
+- Soft Object Paths, Depends Map, Soft Package References, Data Resources
+- Custom Versions, Export Properties, Extra Data
+- Raw Binary for individual exports, and Raw Binary (All) for the entire file
+
+Tables are read-only with support for selection, column resizing, copy, and find. Object references can jump between Import/Export nodes; parsed results can be exported as JSON.
+
+### Raw Binary View
+
+Raw Binary uses a virtualized hex table for large files, with `Offset`, `Hex`, `ASCII`, and `Region` columns. Regions identify Header, Export, properties, and Extra Data areas.
+
+### Asset Compare
+
+Click **Compare Assets** to load left and right assets. The Compare page uses background loading and diff computation, supporting:
+
+- General, Name Map, Imports, Export Information, Properties, Extra Data, and Raw Binary
+- Structured alignment for Name Map, Imports, Exports, and property rows
+- Diff categories: Added, Removed, Changed, Binary, Offset Noise, Heuristic Cascade
+- Diff-only view, prev/next/first/last diff navigation, and precise structured positioning
+- Synchronized left/right scrolling, Hex/ASCII diff highlighting, and region/byte alignment
+
+### Bundle Directory Compare
+
+Scans directories as Asset Bundles, grouping primary files with their sidecars:
+
+- Primary: `.uasset`, `.umap`
+- Sidecars: `.uexp`, `.ubulk`, `.uptnl`
+- Results show same, diff, left-only, right-only, and error; displays Changed Parts, Bundle size, and scan issues
+- Recursive scanning, progress, cancel, path history, status filtering, up to 500 results per page
+- Export JSON Schema v3: roots, entries, parts, issues, and orphan sidecars
+- Double-click a matched pair to open single-asset Compare; double-click a single-side file to open the viewer
+
+### Diff Statistics & Logs
+
+Statistics are split into scan stats (available immediately after scanning) and on-demand structured stats (computed by a background worker). The stats page has five sections:
+
+- Overview: total, `.umap`, file count, diff, left-only, right-only, same, error, left/right sizes, Delta
+- File type distribution: diffs, unique files, sizes, and Delta for primary files vs. sidecars
+- Change reason analysis: counts, affected files, and byte impact by `DiffEntry.reason`
+- Section frequency: counts, affected files, and byte impact by `DiffLocation.section`
+- Field frequency: counts, affected files, and byte impact by `DiffLocation.field`
 
 ---
 
-## 打包为 exe
+## Appearance, Language & Updates
 
-```bash
-python build.py
+- Switch light/dark theme in Settings; the selection is saved to `cache/`.
+- Switch Chinese/English in Settings; main pages, tables, and toolbars update immediately.
+- The Help menu provides version info, update check, and release history. New versions are checked silently on startup — the same version is only prompted once.
+
+---
+
+## Building an exe
+
+Double-click `build.bat`. The script handles everything automatically:
+
+1. Installs `requirements.txt` dependencies and PyInstaller
+2. Attempts to compile Cython extensions (silently falls back to pure Python on failure)
+3. Packages `dist/PatchTool.exe` using `build.spec`
+
+To recompile only the pyd files:
+
+```bat
+build_cython.bat
 ```
 
-自动安装 PyInstaller（如未安装）并打包为单文件可执行程序，输出到 `dist/PatchTool.exe`。打包配置在 `build.spec` 中，默认无控制台窗口。
-
 ---
 
-## 项目结构
+## Project Structure
 
-```
+```text
 PatchTool/
-├── main.py                          # 入口
-├── requirements.txt                 # 依赖 (PyQt6 / Matplotlib)
-├── build.py                         # 打包脚本
-├── build.spec                       # PyInstaller 配置
+├── main.py
+├── requirements.txt
+├── build.bat               # one-click build
+├── build_cython.bat        # recompile Cython extensions only
+├── build.py / build.spec
+├── gui/                    # Cython pyd compatibility shim (property_parser_loader)
 ├── app/
-│   ├── main_window.py              # 主窗口（菜单栏、标签页、状态栏）
-│   ├── i18n.py                     # 中英文翻译字典
-│   ├── theme.py                    # 浅色/深色主题、调色板与持久化
-│   ├── styles.py                   # 动态 QSS 接口
-│   ├── compare/
-│   │   ├── compare_engine.py       # 文件夹比较引擎（递归遍历 + MD5 哈希）
-│   │   ├── compare_widget.py       # 比较界面（双栏树形视图 + 过滤 + 统计）
-│   │   ├── diff_viewer.py          # Diff 查看器（文本对比 + Hex 对比）
-│   │   └── patch_engine.py         # 补丁生成与应用（ZIP 格式 + manifest）
+│   ├── main_window.py              # main window, menus, workspace, update entry
+│   ├── i18n.py                     # Chinese / English strings
+│   ├── theme.py / styles.py        # themes, palette, QSS
+│   ├── update_checker.py           # version check
+│   ├── release_dialog.py           # release history
+│   ├── compare/                    # folder compare, Diff, and patch
 │   ├── memreport/
-│   │   ├── memreport_parser.py     # MemReport 解析器（CSV / 表格 / KV / STAT 自动识别）
-│   │   ├── memreport_widget.py     # MemReport 查看界面（搜索 / 排序 / JSON 导出）
-│   │   ├── compare_view.py         # 多报告对比
-│   │   └── chart_widgets.py        # 主题化统计图表
-│   ├── uasset/
-│   │   ├── uasset_widget.py        # UAsset 主界面
-│   │   ├── uasset_parser.py        # UAsset / UMap 解析器
-│   │   ├── property_parser.py      # Export 属性解析
-│   │   ├── table_handler.py        # 数据表格与虚拟 Raw Binary 模型
-│   │   ├── compare_dialog.py       # 资产结构和字节对比
-│   │   ├── folder_compare_dialog.py # 资产目录对比
-│   │   └── diff_stats_dialog.py    # 差异统计
-│   └── widgets/
-│       └── folder_selector.py      # 文件夹选择器组件
-└── test_data/                      # 测试数据
+│   │   ├── memreport_parser.py     # MemReport parser
+│   │   ├── memreport_widget.py     # MemReport page and JSON import/export
+│   │   ├── cache.py                # JSON cache
+│   │   ├── compare_view.py         # multi-report comparison
+│   │   └── chart_widgets.py        # charts
+│   └── uasset/
+│       ├── uasset_widget.py        # viewer and UAsset workspace
+│       ├── uasset_parser.py        # UAsset / UMap parser (pure Python)
+│       ├── property_parser.py      # export property parser (pure Python)
+│       ├── table_handler.py        # tables and virtual Raw Binary
+│       ├── compare_dialog.py       # single-asset structured Compare
+│       ├── folder_compare_dialog.py# Bundle directory scan, filter, paging, export
+│       ├── diff_stats_dialog.py    # five-section scan / on-demand structured stats
+│       ├── workers.py              # load, scan, Compare, stats analysis workers
+│       ├── models/                 # AssetBundle, DiffReport, etc.
+│       ├── services/               # Bundle scan, single-asset diff, stats services
+│       └── parser/
+│           ├── uasset_parser_cy.pyd    # pre-built Cython parser
+│           ├── property_parser_cy.pyd  # pre-built Cython property parser
+│           ├── backend.py              # backend selection (Cython / pure Python)
+│           └── setup.py               # Cython build config
+└── tests/
+    └── uasset/                     # UAsset worker, service, and page tests
 ```

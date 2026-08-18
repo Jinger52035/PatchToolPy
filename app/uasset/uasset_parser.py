@@ -335,8 +335,9 @@ class UAssetParser:
     verbatim).
     """
 
-    def __init__(self, path: Optional[str] = None):
+    def __init__(self, path: Optional[str] = None, parse_properties: bool = True):
         self.path: Optional[str] = path
+        self._parse_properties = parse_properties
         self.summary: FPackageFileSummary = FPackageFileSummary()
         self.name_map: List[FNameEntry] = []
         self.import_map: List[FObjectImport] = []
@@ -702,22 +703,28 @@ class UAssetParser:
                     exp.data = uexp_data[uexp_off:uexp_end]
 
         # ---- Parse tagged properties from each export ----
-        from app.uasset.property_parser import parse_properties
-        for exp in self.export_map:
-            if not exp.data:
-                exp.extras = b""
-                continue
-            try:
-                exp.properties, exp.extras, exp.regions = parse_properties(
-                    exp.data, self.name_map,
-                    s.file_version_ue4, s.file_version_ue5,
-                    exp.object_flags,
-                )
-            except Exception as exc:
+        if self._parse_properties:
+            from app.uasset.property_parser import parse_properties
+            for exp in self.export_map:
+                if not exp.data:
+                    exp.extras = b""
+                    continue
+                try:
+                    exp.properties, exp.extras, exp.regions = parse_properties(
+                        exp.data, self.name_map,
+                        s.file_version_ue4, s.file_version_ue5,
+                        exp.object_flags,
+                    )
+                except Exception as exc:
+                    exp.properties = []
+                    exp.extras = exp.data
+                    exp.regions = []
+                    exp.parse_error = str(exc)
+        else:
+            for exp in self.export_map:
                 exp.properties = []
-                exp.extras = exp.data
+                exp.extras = b""
                 exp.regions = []
-                exp.parse_error = str(exc)
 
     def _read_name_entry(self, r: BinaryReader) -> FNameEntry:
         name = r.read_fstring()

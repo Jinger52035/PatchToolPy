@@ -1,4 +1,4 @@
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, QTimer, QSettings
 from PyQt6.QtGui import QAction, QActionGroup, QDesktopServices
 from PyQt6.QtCore import QUrl
 from PyQt6.QtWidgets import QMainWindow, QTabWidget, QMessageBox
@@ -18,6 +18,7 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(tr("app_title"))
         self.resize(1100, 750)
         self.setMinimumSize(800, 500)
+        self._close_pending = False
 
         self._setup_menubar()
         self._setup_central()
@@ -41,6 +42,15 @@ class MainWindow(QMainWindow):
 
         # Tools menu
         self._tools_menu = menubar.addMenu(tr("menu_tools"))
+        self._open_compare_action = QAction(tr("tab_compare"), self)
+        self._open_compare_action.triggered.connect(self.open_compare_tab)
+        self._tools_menu.addAction(self._open_compare_action)
+        self._open_memreport_action = QAction(tr("tab_memreport"), self)
+        self._open_memreport_action.triggered.connect(self.open_memreport_tab)
+        self._tools_menu.addAction(self._open_memreport_action)
+        self._open_uasset_action = QAction(tr("tab_uasset"), self)
+        self._open_uasset_action.triggered.connect(self.open_uasset_tab)
+        self._tools_menu.addAction(self._open_uasset_action)
 
         # Settings menu
         self._settings_menu = menubar.addMenu(tr("menu_settings"))
@@ -92,22 +102,54 @@ class MainWindow(QMainWindow):
 
     def _setup_central(self):
         self._tabs = QTabWidget()
+        self._tabs.setProperty("uiRole", "appTabs")
+        self._tabs.setTabsClosable(True)
+        self._tabs.tabCloseRequested.connect(self._close_tool_tab)
         self.setCentralWidget(self._tabs)
+        self._compare_widget = None
+        self._memreport_widget = None
+        self._uasset_widget = None
 
-        # Compare tab
-        self._compare_widget = CompareWidget()
-        self._compare_widget.status_message.connect(self._update_status)
-        self._tabs.addTab(self._compare_widget, tr("tab_compare"))
+        # Open all three tabs by default
+        self.open_compare_tab()
+        self.open_memreport_tab()
+        self.open_uasset_tab()
+        self._tabs.setCurrentIndex(0)
 
-        # MemReport tab
-        self._memreport_widget = MemReportWidget()
-        self._memreport_widget.status_message.connect(self._update_status)
-        self._tabs.addTab(self._memreport_widget, tr("tab_memreport"))
+    def _open_or_select_tab(self, attr_name, widget_type, title):
+        widget = getattr(self, attr_name)
+        if widget is None:
+            widget = widget_type()
+            if hasattr(widget, "status_message"):
+                widget.status_message.connect(self._update_status)
+            if hasattr(widget, "close_ready"):
+                widget.close_ready.connect(self._retry_close_after_uasset)
+            setattr(self, attr_name, widget)
+            self._tabs.addTab(widget, title)
+        self._tabs.setCurrentWidget(widget)
+        return widget
 
-        # UAsset tab
-        self._uasset_widget = UAssetWidget()
-        self._uasset_widget.status_message.connect(self._update_status)
-        self._tabs.addTab(self._uasset_widget, tr("tab_uasset"))
+    def open_compare_tab(self):
+        return self._open_or_select_tab("_compare_widget", CompareWidget, tr("tab_compare"))
+
+    def open_memreport_tab(self):
+        return self._open_or_select_tab("_memreport_widget", MemReportWidget, tr("tab_memreport"))
+
+    def open_uasset_tab(self):
+        return self._open_or_select_tab("_uasset_widget", UAssetWidget, tr("tab_uasset"))
+
+    def _close_tool_tab(self, index: int):
+        widget = self._tabs.widget(index)
+        if widget is None:
+            return
+        if widget is self._compare_widget:
+            self._compare_widget = None
+        elif widget is self._memreport_widget:
+            self._memreport_widget = None
+        elif widget is self._uasset_widget:
+            self._uasset_widget = None
+        self._tabs.removeTab(index)
+        widget.deleteLater()
 
     def _setup_statusbar(self):
         self._statusbar = self.statusBar()
@@ -124,7 +166,12 @@ class MainWindow(QMainWindow):
     def _check_for_updates(self, silent: bool = False):
         from PyQt6.QtWidgets import QApplication
         current = QApplication.applicationVersion()
+        if getattr(self, "_update_thread", None) is not None and self._update_thread.isRunning():
+            return
+        self._update_silent = silent
         self._update_thread = UpdateCheckThread(current, self)
+        self._update_thread.finished.connect(
+            lambda: QTimer.singleShot(0, self._retry_close_when_ready))
         self._update_thread.update_available.connect(
             lambda tag, url, rels: self._on_update_available(tag, url, current, rels))
         if not silent:
@@ -139,6 +186,15 @@ class MainWindow(QMainWindow):
 
     def _on_update_available(self, tag: str, url: str, current: str, releases: list):
         self._cached_releases = releases
+
+        # For silent startup checks: only prompt once per discovered version
+        if self._update_silent:
+            settings = QSettings()
+            last_notified = settings.value("update/last_notified_tag", "")
+            if last_notified == tag:
+                return
+            settings.setValue("update/last_notified_tag", tag)
+
         reply = QMessageBox.question(
             self,
             tr("update_available_title"),
@@ -179,6 +235,9 @@ class MainWindow(QMainWindow):
 
         # Actions
         self._exit_action.setText(tr("menu_exit"))
+        self._open_compare_action.setText(tr("tab_compare"))
+        self._open_memreport_action.setText(tr("tab_memreport"))
+        self._open_uasset_action.setText(tr("tab_uasset"))
         self._zh_action.setText(tr("lang_chinese"))
         self._en_action.setText(tr("lang_english"))
         self._check_update_action.setText(tr("menu_check_update"))
@@ -189,10 +248,44 @@ class MainWindow(QMainWindow):
         for name, action in self._theme_actions.items():
             action.setText(theme.label(name))
 
-        # Tabs
-        self._tabs.setTabText(0, tr("tab_compare"))
-        self._tabs.setTabText(1, tr("tab_memreport"))
-        self._tabs.setTabText(2, tr("tab_uasset"))
+        # Dynamic tabs
+        for widget, title in (
+            (self._compare_widget, tr("tab_compare")),
+            (self._memreport_widget, tr("tab_memreport")),
+            (self._uasset_widget, tr("tab_uasset")),
+        ):
+            if widget is not None:
+                index = self._tabs.indexOf(widget)
+                if index >= 0:
+                    self._tabs.setTabText(index, title)
 
         # Statusbar
         self._statusbar.showMessage(tr("status_ready"))
+
+    def closeEvent(self, event):
+        """Wait for owned background threads before destroying the window."""
+        uasset_ready = (
+            self._uasset_widget is None
+            or self._uasset_widget.begin_close()
+        )
+        update_thread = getattr(self, "_update_thread", None)
+        update_ready = update_thread is None or not update_thread.isRunning()
+        if uasset_ready and update_ready:
+            self._close_pending = False
+            event.accept()
+            return
+        self._close_pending = True
+        event.ignore()
+
+    def _retry_close_after_uasset(self):
+        self._retry_close_when_ready()
+
+    def _retry_close_when_ready(self):
+        if not self._close_pending:
+            return
+        update_thread = getattr(self, "_update_thread", None)
+        if update_thread is not None and update_thread.isRunning():
+            return
+        if self._uasset_widget is not None and not self._uasset_widget.begin_close():
+            return
+        QTimer.singleShot(0, self.close)

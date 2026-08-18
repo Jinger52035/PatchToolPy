@@ -6,6 +6,15 @@ __pycache__/
 *.egg
 dist/
 build_temp/
+build/
+
+# Cython build artifacts
+*.c
+*.pyd
+*.so
+# ...but keep the pre-built parser extensions
+!app/uasset/parser/*.pyd
+!app/uasset/parser/*.so
 
 # PyInstaller
 *.spec.bak
@@ -29,3 +38,10 @@ test_data/
 venv/
 .venv/
 env/
+
+# Runtime cache (generated next to exe/script)
+cache/
+logs/
+build_cython_log.txt
+test_output/
+tests/

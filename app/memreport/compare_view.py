@@ -177,10 +177,12 @@ class _OverviewTable(QWidget):
         for c in range(1, num_cols):
             h.setSectionResizeMode(c, QHeaderView.ResizeMode.ResizeToContents)
 
-        # Limit table height to avoid taking up too much space
-        row_height = 28
+        # Limit table height using the active style's header and row metrics.
         max_visible = min(num_rows, 12)
-        table.setMaximumHeight(36 + max_visible * row_height)
+        row_height = table.verticalHeader().defaultSectionSize()
+        header_height = table.horizontalHeader().sizeHint().height()
+        frame_height = table.frameWidth() * 2
+        table.setMaximumHeight(header_height + max_visible * row_height + frame_height)
 
         layout.addWidget(table)
 
@@ -233,7 +235,9 @@ class CompareView(QWidget):
 
         selector_row.addWidget(QLabel(tr("cmp_section")))
         self._section_combo = QComboBox()
-        self._section_combo.setMinimumWidth(300)
+        self._section_combo.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self._section_combo.setMinimumContentsLength(18)
         selector_row.addWidget(self._section_combo, 1)
 
         selector_row.addWidget(QLabel(tr("cmp_chart_type")))
@@ -281,7 +285,7 @@ class CompareView(QWidget):
 
         for name in sorted(kv_counts):
             if kv_counts[name] >= min_count:
-                self._section_combo.addItem(f"\U0001F511 {name}", ("kv", name))
+                self._section_combo.addItem(name, ("kv", name))
 
         # Table sections common to multiple reports
         tbl_counts: dict[str, int] = {}
@@ -294,7 +298,7 @@ class CompareView(QWidget):
 
         for name in sorted(tbl_counts):
             if tbl_counts[name] >= min_count:
-                self._section_combo.addItem(f"\U0001F4CB {name}", ("table", name))
+                self._section_combo.addItem(name, ("table", name))
 
     # ── Chart rendering ──────────────────────────────────────────
 
@@ -387,7 +391,7 @@ class CompareView(QWidget):
 
         # Row count comparison info
         row_info = "  |  ".join(
-            f"{name[:20]}: {len(sec.rows)} rows"
+            tr("cmp_report_rows").format(name[:20], len(sec.rows))
             for name, sec in report_sections
         )
         info_label = QLabel(row_info)

@@ -19,7 +19,7 @@ from PyQt6.QtWidgets import (
     QPushButton, QLineEdit, QLabel, QCheckBox,
 )
 from PyQt6.QtGui import QTextCursor, QFont
-from PyQt6.QtCore import Qt, QMetaObject, Q_ARG, pyqtSlot
+from PyQt6.QtCore import Qt, pyqtSignal, QObject
 
 from app.theme import theme
 
@@ -30,24 +30,28 @@ _entries: deque[tuple[float, str, str]] = deque(maxlen=_MAX_ENTRIES)
 _window: Optional["LogWindow"] = None
 
 
+class _LogSignalBridge(QObject):
+    """Thread-safe bridge: emit signal from any thread to append on main thread."""
+    entry_ready = pyqtSignal(float, str, str)
+
+
+_bridge = _LogSignalBridge()
+
+
 def log(tag: str, msg: str) -> None:
     """Append a log entry. Safe to call from any thread."""
     entry = (time.time(), tag, msg)
     _entries.append(entry)
     if _window is not None and not _window.isHidden():
-        QMetaObject.invokeMethod(
-            _window, "_append_entry",
-            Qt.ConnectionType.QueuedConnection,
-            Q_ARG(float, entry[0]),
-            Q_ARG(str, entry[1]),
-            Q_ARG(str, entry[2]),
-        )
+        _bridge.entry_ready.emit(entry[0], entry[1], entry[2])
 
 
 def get_window(parent=None) -> "LogWindow":
     global _window
     if _window is None:
         _window = LogWindow(parent)
+        _bridge.entry_ready.connect(_window._append_entry,
+                                     Qt.ConnectionType.QueuedConnection)
     return _window
 
 
@@ -92,6 +96,18 @@ class LogWindow(QDialog):
         btn_copy.clicked.connect(self._on_copy)
         bar.addWidget(btn_copy)
 
+        btn_summary = QPushButton("perf 摘要")
+        btn_summary.setFixedWidth(80)
+        btn_summary.setToolTip("打印所有埋点函数的累计/平均/最大耗时到日志")
+        btn_summary.clicked.connect(self._on_perf_summary)
+        bar.addWidget(btn_summary)
+
+        btn_reset = QPushButton("重置统计")
+        btn_reset.setFixedWidth(72)
+        btn_reset.setToolTip("清零所有 profiler 累计数据")
+        btn_reset.clicked.connect(self._on_perf_reset)
+        bar.addWidget(btn_reset)
+
         root.addLayout(bar)
 
         self._text = QPlainTextEdit()
@@ -133,8 +149,8 @@ class LogWindow(QDialog):
         if self._auto_scroll.isChecked():
             self._text.moveCursor(QTextCursor.MoveOperation.End)
 
-    @pyqtSlot(float, str, str)
     def _append_entry(self, ts: float, tag: str, msg: str):
+        """Called on main thread via QueuedConnection signal."""
         if not self._matches(tag):
             return
         self._text.appendPlainText(self._fmt(ts, tag, msg))
@@ -151,6 +167,15 @@ class LogWindow(QDialog):
     def _on_copy(self):
         from PyQt6.QtWidgets import QApplication
         QApplication.clipboard().setText(self._text.toPlainText())
+
+    def _on_perf_summary(self):
+        from app.uasset.profiler import print_summary
+        print_summary()
+
+    def _on_perf_reset(self):
+        from app.uasset.profiler import reset_stats
+        reset_stats()
+        log("perf", "[reset] 统计数据已清零")
 
     def showEvent(self, event):
         super().showEvent(event)

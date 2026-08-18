@@ -5,13 +5,14 @@ from PyQt6.QtGui import QBrush, QColor, QFont, QIcon, QPainter, QPen, QPixmap
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QFileDialog,
-    QFrame,
     QHBoxLayout,
     QHeaderView,
-    QLabel,
     QMessageBox,
     QProgressBar,
     QPushButton,
+    QSizePolicy,
+    QStackedWidget,
+    QStyle,
     QToolButton,
     QTreeWidget,
     QTreeWidgetItem,
@@ -22,6 +23,7 @@ from PyQt6.QtWidgets import (
 from ..i18n import i18n, tr
 from ..theme import theme
 from ..widgets.folder_selector import FolderSelector
+from ..widgets.primitives import EmptyState, StatusTag, Surface, configure_icon_button
 from .compare_engine import CompareResult, FileStatus, compare_folders
 from .diff_viewer import DiffViewer
 from .patch_engine import apply_patch, generate_patch, read_patch_manifest
@@ -99,48 +101,18 @@ def _make_color_icon(color: QColor, size: int = 14) -> QIcon:
 class _FilterButton(QToolButton):
     def __init__(self, color: QColor, text: str, checked: bool = True, parent=None):
         super().__init__(parent)
-        self._color = color
         self.setCheckable(True)
         self.setChecked(checked)
         self.setText(text)
         self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self.setIcon(_make_color_icon(color))
         self.setProperty("uiRole", "toolbar")
-        self._apply_style()
-        self.toggled.connect(lambda: self._apply_style())
+        self.update_color(color)
 
     def update_color(self, color: QColor):
-        self._color = color
         self.setIcon(_make_color_icon(color))
-        self._apply_style()
-
-    def _apply_style(self):
-        self.setStyleSheet(
-            f"color: {self._color.name() if self.isChecked() else theme.c('text_2')}; "
-            f"font-weight: {'600' if self.isChecked() else '400'}; min-width: 55px;"
-        )
 
     def update_text(self, text: str):
         self.setText(text)
-
-
-class _StatsLabel(QLabel):
-    def __init__(self, color: QColor, text: str = "", parent=None):
-        super().__init__(text, parent)
-        self._color = color
-        self._apply_style()
-        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.setMinimumWidth(80)
-
-    def update_color(self, color: QColor):
-        self._color = color
-        self._apply_style()
-
-    def _apply_style(self):
-        self.setStyleSheet(
-            f"color: {self._color.name()}; border: 1px solid {theme.c('border_lite')}; "
-            f"border-radius: 4px; padding: 3px 10px; font-size: 12px; font-weight: 600;"
-        )
 
 
 class CompareThread(QThread):
@@ -175,34 +147,44 @@ class CompareWidget(QWidget):
 
     def _setup_ui(self):
         layout = QVBoxLayout(self)
-        layout.setSpacing(6)
-        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setSpacing(12)
+        layout.setContentsMargins(16, 16, 16, 12)
 
-        # ── Top: Dual path selectors side-by-side ──
+        command_surface = Surface()
+        command_layout = QVBoxLayout(command_surface)
+        command_layout.setContentsMargins(12, 12, 12, 12)
+        command_layout.setSpacing(10)
+
         path_row = QHBoxLayout()
         path_row.setSpacing(8)
         self._source_selector = FolderSelector("source_folder")
         self._target_selector = FolderSelector("target_folder")
-        self._btn_swap = QPushButton(tr("btn_swap"))
-        self._btn_swap.setProperty("uiRole", "secondary")
-        self._btn_swap.setFixedWidth(60)
+        self._btn_swap = QToolButton()
+        configure_icon_button(
+            self._btn_swap,
+            tr("btn_swap"),
+            self.style().standardIcon(QStyle.StandardPixmap.SP_BrowserReload),
+        )
         self._btn_swap.clicked.connect(self._swap_folders)
         path_row.addWidget(self._source_selector, 1)
         path_row.addWidget(self._btn_swap)
         path_row.addWidget(self._target_selector, 1)
-        layout.addLayout(path_row)
+        command_layout.addLayout(path_row)
 
-        # ── Toolbar ──
-        toolbar = QHBoxLayout()
-        toolbar.setSpacing(6)
-
+        action_row = QHBoxLayout()
+        action_row.setSpacing(8)
         self._btn_compare = QPushButton(tr("btn_compare"))
         self._btn_compare.setProperty("uiRole", "primary")
-        self._btn_compare.setFixedWidth(90)
         self._btn_compare.clicked.connect(self._do_compare)
+        action_row.addStretch()
+        action_row.addWidget(self._btn_compare)
+        command_layout.addLayout(action_row)
+        layout.addWidget(command_surface)
 
-        sep1 = QFrame()
-        sep1.setFrameShape(QFrame.Shape.VLine)
+        results_surface = Surface(role="toolbarSurface")
+        toolbar = QHBoxLayout(results_surface)
+        toolbar.setContentsMargins(8, 6, 8, 6)
+        toolbar.setSpacing(4)
 
         self._filter_same = _FilterButton(theme.qcolor("text_2"), tr("filter_same"), False)
         self._filter_modified = _FilterButton(theme.qcolor("orange"), tr("filter_modified"))
@@ -210,38 +192,33 @@ class CompareWidget(QWidget):
         self._filter_deleted = _FilterButton(theme.qcolor("red"), tr("filter_deleted"))
         for fb in (self._filter_same, self._filter_modified, self._filter_added, self._filter_deleted):
             fb.toggled.connect(self._apply_filter)
+            toolbar.addWidget(fb)
 
-        self._sep1 = sep1
-        sep2 = QFrame()
-        sep2.setFrameShape(QFrame.Shape.VLine)
-
-        self._sep2 = sep2
         self._btn_expand = QToolButton()
-        self._btn_expand.setText(tr("filter_expand_all"))
         self._btn_expand.clicked.connect(lambda: self._tree.expandAll())
         self._btn_collapse = QToolButton()
-        self._btn_collapse.setText(tr("filter_collapse_all"))
         self._btn_collapse.clicked.connect(lambda: self._tree.collapseAll())
-        self._apply_tool_btn_style()
-
-        self._progress = QProgressBar()
-        self._progress.setRange(0, 0)
-        self._progress.setFixedHeight(18)
-        self._progress.setFixedWidth(120)
-        self._progress.setVisible(False)
-
-        toolbar.addWidget(self._btn_compare)
-        toolbar.addWidget(sep1)
-        toolbar.addWidget(self._filter_same)
-        toolbar.addWidget(self._filter_modified)
-        toolbar.addWidget(self._filter_added)
-        toolbar.addWidget(self._filter_deleted)
-        toolbar.addWidget(sep2)
+        configure_icon_button(
+            self._btn_expand,
+            tr("filter_expand_all"),
+            self.style().standardIcon(QStyle.StandardPixmap.SP_ArrowDown),
+        )
+        configure_icon_button(
+            self._btn_collapse,
+            tr("filter_collapse_all"),
+            self.style().standardIcon(QStyle.StandardPixmap.SP_ArrowUp),
+        )
         toolbar.addWidget(self._btn_expand)
         toolbar.addWidget(self._btn_collapse)
         toolbar.addStretch()
+
+        self._progress = QProgressBar()
+        self._progress.setRange(0, 0)
+        self._progress.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self._progress.setMaximumWidth(160)
+        self._progress.setVisible(False)
         toolbar.addWidget(self._progress)
-        layout.addLayout(toolbar)
+        layout.addWidget(results_surface)
 
         # ── Main tree (dual-pane columns) ──
         self._tree = QTreeWidget()
@@ -272,17 +249,31 @@ class CompareWidget(QWidget):
         self._tree.setColumnWidth(COL_MTIME_R, 140)
 
         self._tree.itemDoubleClicked.connect(self._on_item_double_clicked)
-        layout.addWidget(self._tree, 1)
 
-        # ── Bottom bar: stats + actions ──
-        bottom = QHBoxLayout()
-        bottom.setSpacing(8)
+        self._empty_state = EmptyState(
+            tr("compare_empty_title"),
+            tr("compare_empty_description"),
+        )
+        self._empty_compare_btn = QPushButton(tr("btn_compare"))
+        self._empty_compare_btn.setProperty("uiRole", "primary")
+        self._empty_compare_btn.clicked.connect(self._do_compare)
+        self._empty_state.add_action(self._empty_compare_btn)
 
-        self._stat_total = _StatsLabel(theme.qcolor("text_2"), tr("stats_total").format(0))
-        self._stat_same = _StatsLabel(theme.qcolor("text_2"), tr("stats_same").format(0))
-        self._stat_modified = _StatsLabel(theme.qcolor("orange"), tr("stats_modified").format(0))
-        self._stat_added = _StatsLabel(theme.qcolor("green"), tr("stats_added").format(0))
-        self._stat_deleted = _StatsLabel(theme.qcolor("red"), tr("stats_deleted").format(0))
+        self._content_stack = QStackedWidget()
+        self._content_stack.addWidget(self._empty_state)
+        self._content_stack.addWidget(self._tree)
+        layout.addWidget(self._content_stack, 1)
+
+        bottom_surface = Surface(role="toolbarSurface")
+        bottom = QHBoxLayout(bottom_surface)
+        bottom.setContentsMargins(8, 6, 8, 6)
+        bottom.setSpacing(6)
+
+        self._stat_total = StatusTag(tr("stats_total").format(0))
+        self._stat_same = StatusTag(tr("stats_same").format(0))
+        self._stat_modified = StatusTag(tr("stats_modified").format(0), "warning")
+        self._stat_added = StatusTag(tr("stats_added").format(0), "success")
+        self._stat_deleted = StatusTag(tr("stats_deleted").format(0), "danger")
 
         bottom.addWidget(self._stat_total)
         bottom.addWidget(self._stat_same)
@@ -291,18 +282,18 @@ class CompareWidget(QWidget):
         bottom.addWidget(self._stat_deleted)
         bottom.addStretch()
 
+        self._btn_apply = QPushButton(tr("btn_apply_patch"))
+        self._btn_apply.setProperty("uiRole", "warning")
+        self._btn_apply.clicked.connect(self._apply_patch)
+
         self._btn_generate = QPushButton(tr("btn_generate_patch"))
         self._btn_generate.setProperty("uiRole", "primary")
         self._btn_generate.setEnabled(False)
         self._btn_generate.clicked.connect(self._generate_patch)
 
-        self._btn_apply = QPushButton(tr("btn_apply_patch"))
-        self._btn_apply.setProperty("uiRole", "warning")
-        self._btn_apply.clicked.connect(self._apply_patch)
-
-        bottom.addWidget(self._btn_generate)
         bottom.addWidget(self._btn_apply)
-        layout.addLayout(bottom)
+        bottom.addWidget(self._btn_generate)
+        layout.addWidget(bottom_surface)
 
     def _update_header(self):
         self._tree.setHeaderLabels([
@@ -340,6 +331,7 @@ class CompareWidget(QWidget):
             return
 
         self._btn_compare.setEnabled(False)
+        self._empty_compare_btn.setEnabled(False)
         self._progress.setVisible(True)
         self.status_message.emit(tr("compare_progress"))
 
@@ -351,6 +343,7 @@ class CompareWidget(QWidget):
     def _on_compare_done(self, result: CompareResult):
         self._result = result
         self._btn_compare.setEnabled(True)
+        self._empty_compare_btn.setEnabled(True)
         self._progress.setVisible(False)
         self._btn_generate.setEnabled(result.diff_count > 0)
         self._populate_tree()
@@ -358,6 +351,14 @@ class CompareWidget(QWidget):
 
         total = len(result.entries)
         diff = result.diff_count
+        if diff:
+            self._content_stack.setCurrentWidget(self._tree)
+        else:
+            self._empty_state.set_text(
+                tr("compare_no_diff_title"),
+                tr("compare_no_diff_description"),
+            )
+            self._content_stack.setCurrentWidget(self._empty_state)
         if diff > 0:
             self.status_message.emit(tr("compare_done").format(diff, total))
         else:
@@ -365,6 +366,7 @@ class CompareWidget(QWidget):
 
     def _on_compare_error(self, msg: str):
         self._btn_compare.setEnabled(True)
+        self._empty_compare_btn.setEnabled(True)
         self._progress.setVisible(False)
         QMessageBox.critical(self, "PatchTool", msg)
 
@@ -408,7 +410,7 @@ class CompareWidget(QWidget):
             parent_path = "/".join(parts[:-1]) if len(parts) > 1 else None
             parent = _get_folder_item(parent_path) if parent_path else None
 
-            display = "\U0001F4C1 " + parts[-1]
+            display = parts[-1]
             cols = [""] * NUM_COLS
             cols[COL_NAME_L] = display
             cols[COL_NAME_R] = display
@@ -602,22 +604,12 @@ class CompareWidget(QWidget):
 
     # ── Theme ──────────────────────────────────────────────────────
 
-    def _apply_tool_btn_style(self):
-        for button in (self._btn_expand, self._btn_collapse):
-            button.setProperty("uiRole", "toolbar")
-
     def _retheme(self, name: str):
         # Update filter button colors
         self._filter_same.update_color(theme.qcolor("text_2"))
         self._filter_modified.update_color(theme.qcolor("orange"))
         self._filter_added.update_color(theme.qcolor("green"))
         self._filter_deleted.update_color(theme.qcolor("red"))
-        # Update stats label colors
-        self._stat_total.update_color(theme.qcolor("text_2"))
-        self._stat_same.update_color(theme.qcolor("text_2"))
-        self._stat_modified.update_color(theme.qcolor("orange"))
-        self._stat_added.update_color(theme.qcolor("green"))
-        self._stat_deleted.update_color(theme.qcolor("red"))
         # Re-populate tree with new colors
         if self._result:
             self._populate_tree()
@@ -626,15 +618,21 @@ class CompareWidget(QWidget):
 
     def _retranslate(self):
         self._btn_compare.setText(tr("btn_compare"))
-        self._btn_swap.setText(tr("btn_swap"))
+        self._empty_compare_btn.setText(tr("btn_compare"))
+        configure_icon_button(self._btn_swap, tr("btn_swap"))
         self._btn_generate.setText(tr("btn_generate_patch"))
         self._btn_apply.setText(tr("btn_apply_patch"))
         self._filter_same.update_text(tr("filter_same"))
         self._filter_modified.update_text(tr("filter_modified"))
         self._filter_added.update_text(tr("filter_added"))
         self._filter_deleted.update_text(tr("filter_deleted"))
-        self._btn_expand.setText(tr("filter_expand_all"))
-        self._btn_collapse.setText(tr("filter_collapse_all"))
+        configure_icon_button(self._btn_expand, tr("filter_expand_all"))
+        configure_icon_button(self._btn_collapse, tr("filter_collapse_all"))
+        if not self._result:
+            self._empty_state.set_text(
+                tr("compare_empty_title"),
+                tr("compare_empty_description"),
+            )
         self._update_header()
         self._update_stats()
         if self._result:

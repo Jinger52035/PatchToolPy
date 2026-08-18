@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (
 )
 
 from .i18n import tr
-from .theme import theme
+from .widgets.primitives import EmptyState, PageHeader, StatusTag
 from .update_checker import UpdateCheckThread
 
 PER_PAGE = 10
@@ -20,7 +20,6 @@ class _ReleaseCard(QFrame):
     def __init__(self, release: dict, is_latest: bool = False, parent=None):
         super().__init__(parent)
         self._url = release["html_url"]
-        t = theme
 
         self.setFrameShape(QFrame.Shape.StyledPanel)
         self.setProperty("uiRole", "panel")
@@ -33,31 +32,17 @@ class _ReleaseCard(QFrame):
         header = QHBoxLayout()
         header.setSpacing(8)
 
-        tag_label = QLabel(release["tag_name"])
-        tag_bg = t.c("accent") if is_latest else t.c("bg_elevated")
-        tag_fg = t.c("bg_base") if is_latest else t.c("text_2")
-        tag_label.setStyleSheet(
-            f"background-color: {tag_bg}; color: {tag_fg};"
-            f"border-radius: 4px; padding: 2px 8px; font-size: 12px; font-weight: bold;"
-        )
+        tag_label = StatusTag(release["tag_name"], "info" if is_latest else "neutral")
         tag_label.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         header.addWidget(tag_label)
 
         if is_latest:
-            latest_badge = QLabel(tr("release_latest"))
-            latest_badge.setStyleSheet(
-                f"background-color: {t.c('green')}; color: {t.c('bg_base')};"
-                f"border-radius: 4px; padding: 2px 8px; font-size: 11px; font-weight: bold;"
-            )
+            latest_badge = StatusTag(tr("release_latest"), "success")
             latest_badge.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
             header.addWidget(latest_badge)
 
         if release.get("prerelease"):
-            pre_badge = QLabel(tr("release_prerelease"))
-            pre_badge.setStyleSheet(
-                f"background-color: {t.c('orange')}; color: {t.c('bg_base')};"
-                f"border-radius: 4px; padding: 2px 8px; font-size: 11px; font-weight: bold;"
-            )
+            pre_badge = StatusTag(tr("release_prerelease"), "warning")
             pre_badge.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
             header.addWidget(pre_badge)
 
@@ -113,10 +98,11 @@ class ReleaseHistoryDialog(QDialog):
         self._layout.setContentsMargins(16, 16, 16, 12)
         self._layout.setSpacing(8)
 
-        # ── Title bar ──
-        title = QLabel(tr("menu_release_history"))
-        title.setProperty("uiRole", "title")
-        self._layout.addWidget(title)
+        self._header = PageHeader(
+            tr("menu_release_history"),
+            tr("release_history_subtitle"),
+        )
+        self._layout.addWidget(self._header)
 
         # ── Loading label (outside scroll area so it never gets deleted) ──
         self._loading_label = QLabel(tr("release_loading"))
@@ -159,7 +145,6 @@ class ReleaseHistoryDialog(QDialog):
         self._layout.addLayout(pager)
 
         self._update_pager()
-        theme.theme_changed.connect(self._retheme)
         self._fetch_page(1)
 
     # ── Data fetching ──
@@ -219,9 +204,10 @@ class ReleaseHistoryDialog(QDialog):
     def _render_page(self, releases: list):
         self._clear_cards()
         if not releases:
-            empty = QLabel(tr("release_history_empty"))
-            empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            empty.setProperty("uiRole", "muted")
+            empty = EmptyState(
+                tr("release_history_empty"),
+                tr("release_history_empty_description"),
+            )
             self._scroll_layout.insertWidget(0, empty)
             return
 
@@ -255,9 +241,3 @@ class ReleaseHistoryDialog(QDialog):
         if not self._has_next:
             return
         self._fetch_page(self._page + 1)
-
-    def _retheme(self, _name: str):
-        start = (self._page - 1) * PER_PAGE
-        releases = [r for r in self._total_releases[start:start + PER_PAGE] if r is not None]
-        if releases:
-            self._render_page(releases)

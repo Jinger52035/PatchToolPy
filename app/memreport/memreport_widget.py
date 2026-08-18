@@ -21,6 +21,7 @@ from PyQt6.QtWidgets import (
     QPushButton,
     QSplitter,
     QStackedWidget,
+    QStyle,
     QTabWidget,
     QTableWidget,
     QTableWidgetItem,
@@ -32,6 +33,7 @@ from PyQt6.QtWidgets import (
 )
 
 from ..i18n import i18n, tr
+from ..widgets.primitives import EmptyState, PageHeader, Surface
 from .cache import get_cache_dir, get_cached_json_path, is_cache_valid
 from .chart_widgets import KVBarChart, MemoryPieChart, TableBarChart
 from .compare_view import CompareView
@@ -98,6 +100,8 @@ class KVView(QWidget):
 
         # Tab widget: Table | Bar Chart | Pie Chart
         self._tabs = QTabWidget()
+        self._tabs.setProperty("uiRole", "subtleTabs")
+        self._tabs.tabBar().setProperty("uiRole", "subtleTabs")
         self._tabs.setTabPosition(QTabWidget.TabPosition.South)
         layout.addWidget(self._tabs, 1)
 
@@ -149,6 +153,8 @@ class TableView(QWidget):
 
         # Tab widget: Table | Chart
         self._tabs = QTabWidget()
+        self._tabs.setProperty("uiRole", "subtleTabs")
+        self._tabs.tabBar().setProperty("uiRole", "subtleTabs")
         self._tabs.setTabPosition(QTabWidget.TabPosition.South)
         layout.addWidget(self._tabs, 1)
 
@@ -166,7 +172,7 @@ class TableView(QWidget):
         self._search.setPlaceholderText(tr("mr_search_placeholder"))
         self._search.setClearButtonEnabled(True)
         self._search.textChanged.connect(self._apply_filter)
-        self._search.setFixedWidth(250)
+        self._search.setMaximumWidth(320)
 
         self._info_label = QLabel()
         self._info_label.setProperty("uiRole", "muted")
@@ -285,7 +291,7 @@ class SummaryView(QWidget):
         layout.setSpacing(8)
 
         # Title
-        title = QLabel(f"\U0001F4CA {tr('mr_overview')} — {report.filename}")
+        title = QLabel(f"{tr('mr_overview')} — {report.filename}")
         title.setProperty("uiRole", "title")
         layout.addWidget(title)
 
@@ -353,10 +359,18 @@ class MemReportWidget(QWidget):
 
     def _setup_ui(self):
         layout = QVBoxLayout(self)
-        layout.setSpacing(6)
-        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setSpacing(8)
+        layout.setContentsMargins(12, 12, 12, 12)
 
-        # ── Top toolbar ──
+        # ── Compact command/header surface ──
+        self._command_surface = Surface(role="surface")
+        command_layout = QVBoxLayout(self._command_surface)
+        command_layout.setContentsMargins(12, 10, 12, 10)
+        command_layout.setSpacing(8)
+
+        self._page_header = PageHeader(tr("mr_title"), tr("mr_subtitle"))
+        command_layout.addWidget(self._page_header)
+
         toolbar = QHBoxLayout()
         toolbar.setSpacing(8)
 
@@ -365,7 +379,6 @@ class MemReportWidget(QWidget):
         self._btn_import.clicked.connect(self._import_files)
 
         self._btn_import_json = QPushButton(tr("mr_import_json"))
-        self._btn_import_json.setProperty("uiRole", "secondary")
         self._btn_import_json.clicked.connect(self._import_json_files)
 
         self._btn_export_json = QPushButton(tr("mr_export_json"))
@@ -373,12 +386,13 @@ class MemReportWidget(QWidget):
         self._btn_export_json.setEnabled(False)
 
         self._btn_clear = QPushButton(tr("mr_clear"))
-        self._btn_clear.setProperty("uiRole", "secondary")
+        self._btn_clear.setProperty("uiRole", "danger")
         self._btn_clear.clicked.connect(self._clear_all)
         self._btn_clear.setEnabled(False)
 
         self._file_combo = QComboBox()
-        self._file_combo.setMinimumWidth(300)
+        self._file_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self._file_combo.setMinimumContentsLength(18)
         self._file_combo.currentIndexChanged.connect(self._on_file_changed)
 
         self._info_label = QLabel()
@@ -386,17 +400,30 @@ class MemReportWidget(QWidget):
 
         toolbar.addWidget(self._btn_import)
         toolbar.addWidget(self._btn_import_json)
-        toolbar.addWidget(self._btn_export_json)
-        toolbar.addWidget(self._btn_clear)
+        toolbar.addSpacing(4)
         toolbar.addWidget(self._file_combo, 1)
         toolbar.addWidget(self._info_label)
-        layout.addLayout(toolbar)
+        toolbar.addWidget(self._btn_export_json)
+        toolbar.addWidget(self._btn_clear)
+        command_layout.addLayout(toolbar)
+        layout.addWidget(self._command_surface)
 
-        # ── Main splitter: section tree | content ──
+        # ── Empty state ──
+        self._empty_state = EmptyState(tr("mr_empty_title"), tr("mr_empty_description"))
+        self._empty_import = QPushButton(tr("mr_import"))
+        self._empty_import.setProperty("uiRole", "primary")
+        self._empty_import.clicked.connect(self._import_files)
+        self._empty_import_json = QPushButton(tr("mr_import_json"))
+        self._empty_import_json.clicked.connect(self._import_json_files)
+        self._empty_state.add_action(self._empty_import)
+        self._empty_state.add_action(self._empty_import_json)
+        layout.addWidget(self._empty_state, 1)
+
+        # ── Workspace: section navigation | dense content ──
         self._splitter = QSplitter(Qt.Orientation.Horizontal)
 
-        # Left: section tree
         left_panel = QWidget()
+        left_panel.setProperty("uiRole", "navigation")
         left_layout = QVBoxLayout(left_panel)
         left_layout.setContentsMargins(0, 0, 0, 0)
         left_layout.setSpacing(4)
@@ -407,23 +434,19 @@ class MemReportWidget(QWidget):
 
         self._section_tree = QTreeWidget()
         self._section_tree.setHeaderHidden(True)
-        self._section_tree.setIndentation(16)
+        self._section_tree.setIndentation(12)
         self._section_tree.currentItemChanged.connect(self._on_section_changed)
         left_layout.addWidget(self._section_tree, 1)
 
-        # Right: content stack
         self._content_stack = QStackedWidget()
-
-        # Empty placeholder
-        empty = QLabel(tr("mr_empty_hint"))
-        empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        empty.setProperty("uiRole", "muted")
-        self._content_stack.addWidget(empty)
+        placeholder = QWidget()
+        self._content_stack.addWidget(placeholder)
 
         self._splitter.addWidget(left_panel)
         self._splitter.addWidget(self._content_stack)
-        self._splitter.setSizes([220, 780])
-
+        self._splitter.setStretchFactor(1, 1)
+        self._splitter.setSizes([210, 790])
+        self._splitter.setVisible(False)
         layout.addWidget(self._splitter, 1)
 
     # ── Import files ────────────────────────────────────────────────
@@ -538,15 +561,16 @@ class MemReportWidget(QWidget):
             self._content_stack.removeWidget(w)
             w.deleteLater()
         self._content_stack.setCurrentIndex(0)
-        self._btn_clear.setEnabled(False)
-        self._btn_export_json.setEnabled(False)
         self._info_label.setText("")
+        self._update_buttons()
         self.status_message.emit(tr("status_ready"))
 
     def _update_buttons(self):
         has_reports = bool(self._reports)
         self._btn_clear.setEnabled(has_reports)
         self._btn_export_json.setEnabled(has_reports)
+        self._empty_state.setVisible(not has_reports)
+        self._splitter.setVisible(has_reports)
 
     # ── File selection ──────────────────────────────────────────────
 
@@ -559,27 +583,31 @@ class MemReportWidget(QWidget):
     def _populate_section_tree(self, report: MemReport):
         self._section_tree.clear()
 
+        style = self.style()
+
         # Overview item
-        overview_item = QTreeWidgetItem(["\U0001F4CA " + tr("mr_overview")])
+        overview_item = QTreeWidgetItem([tr("mr_overview")])
+        overview_item.setIcon(0, style.standardIcon(QStyle.StandardPixmap.SP_FileDialogInfoView))
         overview_item.setData(0, Qt.ItemDataRole.UserRole, ("overview", report))
         self._section_tree.addTopLevelItem(overview_item)
 
-        # Section type icons
         type_icons = {
-            TableSection: "\U0001F4CB",    # clipboard
-            KeyValueSection: "\U0001F511", # key
-            RawSection: "\U0001F4C4",      # page
+            TableSection: QStyle.StandardPixmap.SP_FileDialogDetailedView,
+            KeyValueSection: QStyle.StandardPixmap.SP_FileDialogListView,
+            RawSection: QStyle.StandardPixmap.SP_FileIcon,
         }
 
         for section in report.sections:
-            icon = type_icons.get(type(section), "\U0001F4C4")
-            item = QTreeWidgetItem([f"{icon} {section.name}"])
+            item = QTreeWidgetItem([section.name])
+            item.setIcon(0, style.standardIcon(
+                type_icons.get(type(section), QStyle.StandardPixmap.SP_FileIcon)))
             item.setData(0, Qt.ItemDataRole.UserRole, ("section", section))
             self._section_tree.addTopLevelItem(item)
 
         # Comparison item (if 2+ reports loaded)
         if len(self._reports) >= 2:
-            compare_item = QTreeWidgetItem(["\U0001F4CA " + tr("cmp_node")])
+            compare_item = QTreeWidgetItem([tr("cmp_node")])
+            compare_item.setIcon(0, style.standardIcon(QStyle.StandardPixmap.SP_FileDialogContentsView))
             compare_item.setData(0, Qt.ItemDataRole.UserRole, ("compare", self._reports))
             font = compare_item.font(0)
             font.setBold(True)
@@ -631,7 +659,16 @@ class MemReportWidget(QWidget):
     # ── i18n ────────────────────────────────────────────────────────
 
     def _retranslate(self):
+        self._page_header.set_title(tr("mr_title"))
+        self._page_header.set_subtitle(tr("mr_subtitle"))
         self._btn_import.setText(tr("mr_import"))
         self._btn_import_json.setText(tr("mr_import_json"))
         self._btn_export_json.setText(tr("mr_export_json"))
         self._btn_clear.setText(tr("mr_clear"))
+        self._empty_state.set_text(tr("mr_empty_title"), tr("mr_empty_description"))
+        self._empty_import.setText(tr("mr_import"))
+        self._empty_import_json.setText(tr("mr_import_json"))
+        self._section_label.setText(tr("mr_sections"))
+        index = self._file_combo.currentIndex()
+        if 0 <= index < len(self._reports):
+            self._populate_section_tree(self._reports[index])

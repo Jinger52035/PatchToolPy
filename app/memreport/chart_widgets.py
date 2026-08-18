@@ -20,6 +20,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from ..i18n import tr
 from ..theme import theme
 
 matplotlib.use("QtAgg")
@@ -54,6 +55,7 @@ def _theme_colors() -> dict:
         "text": theme.c("text_1"),
         "text2": theme.c("text_2"),
         "accent": theme.c("accent"),
+        "font": "Segoe UI",
     }
 
 
@@ -63,14 +65,19 @@ def _series_colors() -> list[str]:
 
 
 def _apply_theme(fig: Figure, ax, colors: dict):
-    """Apply theme colors to a matplotlib figure and axes."""
+    """Apply theme colors and UI typography to a figure and axes."""
+    matplotlib.rcParams["font.family"] = colors["font"]
     fig.patch.set_facecolor(colors["bg"])
     ax.set_facecolor(colors["bg"])
     ax.tick_params(colors=colors["text2"], labelsize=9)
+    ax.set_axisbelow(True)
+    ax.grid(True, axis="x", color=colors["grid"], linewidth=0.8)
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
     ax.spines["bottom"].set_color(colors["grid"])
     ax.spines["left"].set_color(colors["grid"])
+    for text in (ax.xaxis.label, ax.yaxis.label, ax.title):
+        text.set_fontfamily(colors["font"])
     ax.xaxis.label.set_color(colors["text2"])
     ax.yaxis.label.set_color(colors["text2"])
     ax.title.set_color(colors["text"])
@@ -107,7 +114,7 @@ class KVBarChart(_ThemeChart):
         # Controls
         ctrl = QHBoxLayout()
         ctrl.setSpacing(8)
-        ctrl.addWidget(QLabel("Top N:"))
+        ctrl.addWidget(QLabel(tr("mr_chart_top_n")))
         self._spin = QSpinBox()
         self._spin.setRange(5, 100)
         self._spin.setValue(self._top_n)
@@ -142,7 +149,7 @@ class KVBarChart(_ThemeChart):
                     unit = "MB"
 
         if not entries:
-            ax.text(0.5, 0.5, "No numeric data", ha="center", va="center",
+            ax.text(0.5, 0.5, tr("mr_chart_no_numeric_data"), ha="center", va="center",
                     color=colors["text2"], fontsize=14, transform=ax.transAxes)
             self._canvas.draw()
             return
@@ -195,12 +202,12 @@ class TableBarChart(_ThemeChart):
         ctrl = QHBoxLayout()
         ctrl.setSpacing(8)
 
-        ctrl.addWidget(QLabel("Column:"))
+        ctrl.addWidget(QLabel(tr("mr_chart_column")))
         self._col_combo = QComboBox()
         self._col_combo.setMinimumWidth(150)
         ctrl.addWidget(self._col_combo)
 
-        ctrl.addWidget(QLabel("Top N:"))
+        ctrl.addWidget(QLabel(tr("mr_chart_top_n")))
         self._spin = QSpinBox()
         self._spin.setRange(5, 100)
         self._spin.setValue(20)
@@ -244,7 +251,7 @@ class TableBarChart(_ThemeChart):
         colors = _theme_colors()
         ax = self._fig.add_subplot(111)
         _apply_theme(self._fig, ax, colors)
-        ax.text(0.5, 0.5, "No numeric columns", ha="center", va="center",
+        ax.text(0.5, 0.5, tr("mr_chart_no_numeric_columns"), ha="center", va="center",
                 color=colors["text2"], fontsize=14, transform=ax.transAxes)
         self._canvas.draw()
 
@@ -276,7 +283,7 @@ class TableBarChart(_ThemeChart):
                     entries.append((label, val))
 
         if not entries:
-            ax.text(0.5, 0.5, "No data", ha="center", va="center",
+            ax.text(0.5, 0.5, tr("mr_chart_no_data"), ha="center", va="center",
                     color=colors["text2"], fontsize=14, transform=ax.transAxes)
             self._canvas.draw()
             return
@@ -329,7 +336,9 @@ class MemoryPieChart(_ThemeChart):
         self._fig.clear()
         colors = _theme_colors()
         ax = self._fig.add_subplot(111)
-        self._fig.patch.set_facecolor(colors["bg"])
+        _apply_theme(self._fig, ax, colors)
+        ax.grid(False)
+        ax.set_axis_off()
 
         entries = []
         for key, val in self._section.data.items():
@@ -338,7 +347,7 @@ class MemoryPieChart(_ThemeChart):
                 entries.append((key, num))
 
         if not entries:
-            ax.text(0.5, 0.5, "No numeric data", ha="center", va="center",
+            ax.text(0.5, 0.5, tr("mr_chart_no_numeric_data"), ha="center", va="center",
                     color=colors["text2"], fontsize=14, transform=ax.transAxes)
             self._canvas.draw()
             return
@@ -351,7 +360,7 @@ class MemoryPieChart(_ThemeChart):
         main_entries = [(k, v) for k, v in entries if v >= threshold]
         other_val = sum(v for _, v in entries if v < threshold)
         if other_val > 0:
-            main_entries.append(("Other", other_val))
+            main_entries.append((tr("mr_chart_other"), other_val))
 
         labels = [e[0][:25] for e in main_entries]
         values = [e[1] for e in main_entries]
@@ -403,7 +412,7 @@ class CompareBarChart(_ThemeChart):
 
         ctrl = QHBoxLayout()
         ctrl.setSpacing(8)
-        ctrl.addWidget(QLabel("Top N:"))
+        ctrl.addWidget(QLabel(tr("mr_chart_top_n")))
         self._spin = QSpinBox()
         self._spin.setRange(5, 50)
         self._spin.setValue(self._top_n)
@@ -429,7 +438,7 @@ class CompareBarChart(_ThemeChart):
         _apply_theme(self._fig, ax, colors)
 
         if not self._report_sections:
-            ax.text(0.5, 0.5, "No data", ha="center", va="center",
+            ax.text(0.5, 0.5, tr("mr_chart_no_data"), ha="center", va="center",
                     color=colors["text2"], fontsize=14, transform=ax.transAxes)
             self._canvas.draw()
             return
@@ -452,7 +461,7 @@ class CompareBarChart(_ThemeChart):
                 all_keys[key][i] = num if num is not None else 0.0
 
         if not all_keys:
-            ax.text(0.5, 0.5, "No numeric data", ha="center", va="center",
+            ax.text(0.5, 0.5, tr("mr_chart_no_numeric_data"), ha="center", va="center",
                     color=colors["text2"], fontsize=14, transform=ax.transAxes)
             self._canvas.draw()
             return

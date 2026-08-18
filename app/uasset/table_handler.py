@@ -16,11 +16,12 @@ from enum import Enum, auto
 from typing import Optional, TYPE_CHECKING
 
 from PyQt6.QtWidgets import (
-    QTableWidget, QTableWidgetItem, QHeaderView,
-    QTableView, QAbstractItemView,
+    QApplication, QTableWidget, QTableWidgetItem, QHeaderView,
+    QTableView, QAbstractItemView, QStyledItemDelegate, QStyle,
+    QStyleOptionViewItem, QMenu,
 )
-from PyQt6.QtGui import QFont, QColor, QBrush
-from PyQt6.QtCore import Qt, QAbstractTableModel, QModelIndex
+from PyQt6.QtGui import QFont, QColor, QBrush, QPainter, QPen
+from PyQt6.QtCore import Qt, QAbstractTableModel, QModelIndex, QPoint
 
 from app.theme import theme
 
@@ -44,13 +45,83 @@ class TableHandlerMode(Enum):
     RawBinaryAll           = auto()   # full file hex with per-export region colouring
 
 
-HEX_MONO = "Consolas"
 HEX_BPR  = 16   # bytes per hex row
+
+
+def _mono_font(point_size: int = 9) -> QFont:
+    font = QFont()
+    font.setFamilies([
+        family.strip().strip("'\"")
+        for family in theme.c("font_mono").split(",")
+    ])
+    font.setPointSize(point_size)
+    return font
 
 # Per-item roles for hex region delegate
 # Only stored on col-1 (Hex) items to avoid quadrupling memory per row
 _ROLE_REGION_IDX   = Qt.ItemDataRole.UserRole + 10  # int — region index for row's first byte
 _ROLE_BYTE_REGIONS = Qt.ItemDataRole.UserRole + 11  # bytes — per-byte region index (col 1 only)
+
+# ------------------------------------------------------------------
+# Shared table interaction
+# ------------------------------------------------------------------
+
+def selection_content_option(option) -> QStyleOptionViewItem:
+    content_option = QStyleOptionViewItem(option)
+    content_option.state &= ~QStyle.StateFlag.State_Selected
+    content_option.state &= ~QStyle.StateFlag.State_HasFocus
+    return content_option
+
+
+def paint_selection_outline(painter: QPainter, option) -> None:
+    if not option.state & QStyle.StateFlag.State_Selected:
+        return
+    painter.save()
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    color = option.palette.highlight().color()
+    pen = QPen(color, 2)
+    painter.setPen(pen)
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.drawRoundedRect(option.rect.adjusted(1, 1, -1, -1), 2, 2)
+    painter.restore()
+
+
+class OutlineSelectionDelegate(QStyledItemDelegate):
+    def paint(self, painter: QPainter, option, index) -> None:
+        super().paint(painter, selection_content_option(option), index)
+        paint_selection_outline(painter, option)
+
+
+def install_table_copy_menu(view: QTableView) -> None:
+    view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+
+    def show_menu(pos: QPoint) -> None:
+        index = view.indexAt(pos)
+        if not index.isValid():
+            return
+        menu = QMenu(view)
+        copy_cell = menu.addAction("复制单元格")
+        copy_selection = menu.addAction("复制选择区域")
+        selected = menu.exec(view.viewport().mapToGlobal(pos))
+        if selected == copy_cell:
+            QApplication.clipboard().setText(str(index.data() or ""))
+        elif selected == copy_selection:
+            indexes = view.selectionModel().selectedIndexes()
+            if not indexes:
+                indexes = [index]
+            rows: dict[int, dict[int, str]] = {}
+            for selected_index in indexes:
+                rows.setdefault(selected_index.row(), {})[selected_index.column()] = str(
+                    selected_index.data() or ""
+                )
+            text = "\n".join(
+                "\t".join(columns[column] for column in sorted(columns))
+                for _row, columns in sorted(rows.items())
+            )
+            QApplication.clipboard().setText(text)
+
+    view.customContextMenuRequested.connect(show_menu)
+
 
 # ------------------------------------------------------------------
 # Internal helpers
@@ -60,17 +131,29 @@ def _setup_table(table: QTableWidget, headers: list[str]) -> None:
     table.setColumnCount(len(headers))
     table.setHorizontalHeaderLabels(headers)
     hh = table.horizontalHeader()
-    # Start with ResizeToContents so columns get sensible initial widths,
-    # then switch to Interactive so the user can drag to resize.
-    hh.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
     hh.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
-    if len(headers) > 1:
-        hh.setStretchLastSection(True)
+    hh.setStretchLastSection(False)
     hh.setMinimumSectionSize(40)
-    table.verticalHeader().setDefaultSectionSize(22)
+    metrics = table.fontMetrics()
+    for column, header in enumerate(headers):
+        width = metrics.horizontalAdvance(header) + 28
+        for row in range(min(table.rowCount(), 200)):
+            item = table.item(row, column)
+            if item is not None:
+                width = max(width, metrics.horizontalAdvance(item.text()) + 28)
+        hh.resizeSection(column, min(max(width, 72), 360))
+    table.verticalHeader().setDefaultSectionSize(28)
     table.setAlternatingRowColors(True)
-    table.setEditTriggers(QTableWidget.EditTrigger.DoubleClicked)
-    table.setFont(QFont())          # reset to default font
+    table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+    table.setTextElideMode(Qt.TextElideMode.ElideNone)
+    table.setWordWrap(False)
+    table.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+    table.setFont(QFont())
+    if not isinstance(table.itemDelegate(), OutlineSelectionDelegate):
+        table.setItemDelegate(OutlineSelectionDelegate(table))
+    if not table.property("copyMenuInstalled"):
+        install_table_copy_menu(table)
+        table.setProperty("copyMenuInstalled", True)
 
 
 def _item(text: str, editable: bool = False) -> QTableWidgetItem:
@@ -146,6 +229,23 @@ def fill_table(
         _ensure_hex_delegate(table)
         _fill_raw_binary_all(table, parser)
 
+    if table.columnCount() and table.rowCount():
+        _resize_populated_columns(table)
+
+
+def _resize_populated_columns(table: QTableWidget) -> None:
+    """Bound content sizing so long metadata remains readable without large scans."""
+    header = table.horizontalHeader()
+    metrics = table.fontMetrics()
+    for column in range(table.columnCount()):
+        header_item = table.horizontalHeaderItem(column)
+        width = metrics.horizontalAdvance(header_item.text() if header_item else "") + 28
+        for row in range(min(table.rowCount(), 200)):
+            item = table.item(row, column)
+            if item is not None:
+                width = max(width, metrics.horizontalAdvance(item.text()) + 28)
+        header.resizeSection(column, min(max(width, 72), 360))
+
 
 # ------------------------------------------------------------------
 # Per-mode fill functions
@@ -192,7 +292,7 @@ def _fill_name_map(table: QTableWidget, parser: "UAssetParser") -> None:
     try:
         for i, entry in enumerate(parser.name_map):
             table.setItem(i, 0, _item(i))
-            table.setItem(i, 1, _item(entry.name, editable=True))
+            table.setItem(i, 1, _item(entry.name))
             table.setItem(i, 2, _item(f"0x{entry.case_preserving_hash:04X}"))
             table.setItem(i, 3, _item(f"0x{entry.non_case_preserving_hash:04X}"))
     finally:
@@ -391,7 +491,7 @@ def _fill_hex(table: QTableWidget, data: bytes, bytes_per_row: int = 16) -> None
     hh.setStretchLastSection(True)
     hh.resizeSection(0, 90)
     hh.resizeSection(1, 340)
-    table.setFont(QFont(HEX_MONO, 9))
+    table.setFont(_mono_font())
 
     if not data:
         table.setRowCount(0)
@@ -426,6 +526,20 @@ def _region_color(kind: str) -> QColor:
 
 def _property_colors() -> list[QColor]:
     return [theme.qcolor("series_1"), theme.qcolor("series_2")]
+
+
+def _region_colors(regions: list) -> list[QColor]:
+    property_colors = _property_colors()
+    property_index = 0
+    colors = []
+    for region in regions:
+        if region.kind == "property":
+            colors.append(property_colors[property_index % len(property_colors)])
+            property_index += 1
+        else:
+            colors.append(_region_color(region.kind))
+    return colors
+
 
 _HEX_HEADERS = ["Offset", "Hex", "ASCII", "Region"]
 
@@ -510,25 +624,35 @@ class _HexBinaryModel(QAbstractTableModel):
 
 def _setup_hex_view(view: QTableView) -> None:
     """Configure column widths, font, and selection on a QTableView for hex display."""
-    view.setFont(QFont(HEX_MONO, 9))
+    view.setFont(_mono_font())
     view.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
     view.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
     view.setAlternatingRowColors(True)
-    view.verticalHeader().setDefaultSectionSize(22)
+    view.setTextElideMode(Qt.TextElideMode.ElideNone)
+    view.setWordWrap(False)
+    view.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+    view.verticalHeader().setDefaultSectionSize(28)
     view.verticalHeader().hide()
 
     hh = view.horizontalHeader()
     hh.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
-    hh.setStretchLastSection(True)
+    hh.setStretchLastSection(False)
     hh.setMinimumSectionSize(40)
-    hh.resizeSection(0, 90)
-    hh.resizeSection(1, 340)
-    hh.resizeSection(2, 140)
+    metrics = view.fontMetrics()
+    hh.resizeSection(0, metrics.horizontalAdvance("0x00000000") + 24)
+    hh.resizeSection(1, metrics.horizontalAdvance("FF " * HEX_BPR) + 24)
+    hh.resizeSection(2, metrics.horizontalAdvance("W" * HEX_BPR) + 24)
+    hh.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
 
 
 def _ensure_hex_view_delegate(view: QTableView) -> None:
     view.setMouseTracking(False)
     view.viewport().setMouseTracking(False)
+    if not isinstance(view.itemDelegate(), OutlineSelectionDelegate):
+        view.setItemDelegate(OutlineSelectionDelegate(view))
+    if not view.property("copyMenuInstalled"):
+        install_table_copy_menu(view)
+        view.setProperty("copyMenuInstalled", True)
 
 
 def _build_hex_arrays(data: bytes, regions: list,
@@ -580,23 +704,8 @@ def fill_raw_binary_virtual(
     data    = exp.data if exp.data else b""
     regions = getattr(exp, "regions", [])
 
-    # build region colours
-    prop_order: dict[int, int] = {}
-    pi = 0
-    for reg in regions:
-        if reg.kind == "property":
-            prop_order[reg.start] = pi
-            pi += 1
-    prop_colors = _property_colors()
-    reg_colors: list[QColor] = []
-    for reg in regions:
-        if reg.kind == "property":
-            reg_colors.append(prop_colors[prop_order.get(reg.start, 0) % len(prop_colors)])
-        else:
-            reg_colors.append(_region_color(reg.kind))
-
     ridx_arr, color_arr, label_arr, region_map = _build_hex_arrays(
-        data, regions, reg_colors, HEX_BPR,
+        data, regions, _region_colors(regions), HEX_BPR,
     )
 
     model = _HexBinaryModel(data, ridx_arr, color_arr, label_arr,
@@ -638,7 +747,7 @@ def fill_raw_binary_all_virtual(
         export_ranges.append((
             exp.serial_offset,
             exp.serial_offset + exp.serial_size,
-            f"Export #{i + 1}: {str(exp.object_name) or f'Export {i}'}",
+            f"Export #{i}: {str(exp.object_name) or f'Export {i}'}",
             export_colors[i % len(export_colors)],
             exp,
             ridx,
@@ -700,13 +809,15 @@ def _fill_raw_binary(table: QTableWidget, exp, bytes_per_row: int = HEX_BPR) -> 
     hh.resizeSection(0, 90)
     hh.resizeSection(1, 340)
     hh.resizeSection(2, 140)
-    table.setFont(QFont(HEX_MONO, 9))
+    table.setFont(_mono_font())
 
     if not data:
         table.setRowCount(0)
         return
 
     # ── Pre-build per-byte lookup arrays — O(data_len), one pass ─────────
+    reg_colors = _region_colors(regions)
+
     import array as _array
     data_len  = len(data)
     ridx_arr  = _array.array('h', [-1] * data_len)
@@ -798,7 +909,7 @@ def _fill_raw_binary_all(table: QTableWidget, parser: "UAssetParser",
     hh.resizeSection(0, 90)
     hh.resizeSection(1, 340)
     hh.resizeSection(2, 140)
-    table.setFont(QFont(HEX_MONO, 9))
+    table.setFont(_mono_font())
 
     raw  = parser._raw
     uexp = parser._uexp
@@ -821,7 +932,7 @@ def _fill_raw_binary_all(table: QTableWidget, parser: "UAssetParser",
         export_ranges.append((
             exp.serial_offset,
             exp.serial_offset + exp.serial_size,
-            f"Export #{i + 1}: {str(exp.object_name) or f'Export {i}'}",
+            f"Export #{i}: {str(exp.object_name) or f'Export {i}'}",
             export_colors[i % len(export_colors)],
             exp,
             ridx,

@@ -18,7 +18,6 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPlainTextEdit,
-    QPushButton,
     QSplitter,
     QStackedWidget,
     QVBoxLayout,
@@ -27,6 +26,7 @@ from PyQt6.QtWidgets import (
 
 from ..i18n import i18n, tr
 from ..theme import theme
+from ..widgets.primitives import SegmentedControl, StatusTag, Surface
 
 
 # -- File utilities -------------------------------------------------------
@@ -554,62 +554,23 @@ class UnifiedTextEdit(QWidget):
 
 # -- View toggle (Split / Unified) ----------------------------------------
 
-class _ViewToggle(QWidget):
+class _ViewToggle(SegmentedControl):
     view_changed = pyqtSignal(str)
 
     def __init__(self, parent=None):
-        super().__init__(parent)
-        lay = QHBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(0)
-
-        self._btn_split = QPushButton(tr("diff_view_split"))
-        self._btn_unified = QPushButton(tr("diff_view_unified"))
-        self._btns = {"split": self._btn_split, "unified": self._btn_unified}
-
-        for btn in self._btns.values():
-            btn.setCheckable(True)
-            btn.setFixedHeight(28)
-            btn.setCursor(Qt.CursorShape.PointingHandCursor)
-
-        self._btn_split.setChecked(True)
-        self._apply_styles()
-
-        self._btn_split.clicked.connect(lambda: self._switch("split"))
-        self._btn_unified.clicked.connect(lambda: self._switch("unified"))
-
-        lay.addWidget(self._btn_split)
-        lay.addWidget(self._btn_unified)
+        super().__init__([
+            ("split", tr("diff_view_split")),
+            ("unified", tr("diff_view_unified")),
+        ], parent)
+        self._btn_split, self._btn_unified = self.buttons()
+        self.selection_changed.connect(lambda mode: self.view_changed.emit(mode))
 
     def _switch(self, mode):
-        for name, btn in self._btns.items():
-            btn.setChecked(name == mode)
-        self._apply_styles()
+        self.set_value(mode)
         self.view_changed.emit(mode)
 
     def _apply_styles(self):
-        act = (f"background:{theme.c('accent')};color:{theme.c('text_on_accent')};"
-               f"font-weight:bold;border:1px solid {theme.c('accent')};")
-        inact = (f"background:{theme.c('bg_surface')};color:{theme.c('text_2')};"
-                 f"border:1px solid {theme.c('border')};")
-        hover = (f"QPushButton:hover{{background:{theme.c('bg_elevated')};"
-                 f"color:{theme.c('text_1')};}}")
-        base = "padding:4px 16px;font-size:12px;min-width:50px;"
-
-        for name, btn in self._btns.items():
-            is_active = btn.isChecked()
-            style = act if is_active else inact
-            if name == "split":
-                radius = ("border-top-left-radius:6px;border-bottom-left-radius:6px;"
-                          "border-top-right-radius:0;border-bottom-right-radius:0;")
-            else:
-                radius = ("border-top-right-radius:6px;border-bottom-right-radius:6px;"
-                          "border-top-left-radius:0;border-bottom-left-radius:0;"
-                          "border-left:none;")
-            btn.setStyleSheet(
-                f"QPushButton{{{style}{base}{radius}}}"
-                + ("" if is_active else hover)
-            )
+        self.update()
 
     def retranslate(self):
         self._btn_split.setText(tr("diff_view_split"))
@@ -684,8 +645,7 @@ class DiffViewer(QDialog):
 
     def _build_binary_view(self, layout, left_path, right_path,
                            left_exists, right_exists):
-        info_frame = QWidget()
-        info_frame.setProperty("uiRole", "panel")
+        info_frame = Surface()
         info_layout = QVBoxLayout(info_frame)
         info_layout.setContentsMargins(16, 12, 16, 12)
         info_layout.setSpacing(8)
@@ -720,17 +680,9 @@ class DiffViewer(QDialog):
         rcol_i = QVBoxLayout()
         rcol_i.setAlignment(Qt.AlignmentFlag.AlignCenter)
         if left_md5 and right_md5 and left_md5 == right_md5:
-            ind = QLabel(f"\u2714 {tr('md5_match')}")
-            self._bind_style(ind, lambda: (
-                f"font-size:16px;font-weight:bold;color:{theme.c('green')};"
-                f"background:{theme.c('diff_add_bg')};border:1px solid {theme.c('green')};"
-                "border-radius:6px;padding:8px 16px;"))
+            ind = StatusTag(tr("md5_match"), "success")
         else:
-            ind = QLabel(f"\u2716 {tr('md5_mismatch')}")
-            self._bind_style(ind, lambda: (
-                f"font-size:16px;font-weight:bold;color:{theme.c('red')};"
-                f"background:{theme.c('diff_del_bg')};border:1px solid {theme.c('red')};"
-                "border-radius:6px;padding:8px 16px;"))
+            ind = StatusTag(tr("md5_mismatch"), "danger")
         ind.setAlignment(Qt.AlignmentFlag.AlignCenter)
         rcol_i.addWidget(ind)
         md5_grid.addLayout(rcol_i)
